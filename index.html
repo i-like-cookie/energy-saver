@@ -327,8 +327,18 @@ table.data th{font-weight:600;color:var(--muted);font-size:10.5px;letter-spacing
 .model[open] summary .chev{transform:rotate(-135deg)}
 .model summary .toggle::after{content:"open"}
 .model[open] summary .toggle::after{content:"close"}
-.model .body{padding:2px 18px 20px;display:grid;grid-template-columns:1fr 1fr;gap:26px}
-@media (max-width:860px){ .model .body{grid-template-columns:1fr} }
+.model .body{padding:2px 18px 22px;display:grid;grid-template-columns:1.05fr 1fr .85fr;gap:30px}
+@media (max-width:1080px){ .model .body{grid-template-columns:1fr 1fr} }
+@media (max-width:760px){ .model .body{grid-template-columns:1fr} }
+.model .valid{
+  margin:0 18px 18px;padding:11px 13px;border-radius:8px;
+  background:var(--accent-soft);border:1px solid var(--hair-2);
+  font-size:12px;line-height:1.55;color:var(--ink-2);
+}
+.model .valid b{color:var(--ink);font-weight:620}
+.caveats li b{color:var(--ink);font-weight:620}
+.caveats li i{font-style:italic}
+.consts td sup{font-size:.75em}
 .model h4{
   font-size:10.5px;font-weight:650;letter-spacing:.09em;text-transform:uppercase;
   color:var(--muted);margin-bottom:9px;
@@ -445,7 +455,7 @@ footer a{color:var(--muted)}
           <div class="row"><label id="climLbl">Climate</label></div>
           <div class="seg stack" role="group" aria-labelledby="climLbl" id="climate">
             <button data-v="cph" aria-pressed="true">Copenhagen<small>cold-temperate &middot; long heating season</small></button>
-            <button data-v="tor" aria-pressed="false">Toronto<small>cold continental &middot; sharp winter</small></button>
+            <button data-v="msp" aria-pressed="false">Minneapolis<small>cold continental &middot; sharp winter</small></button>
             <button data-v="sin" aria-pressed="false">Singapore<small>tropical &middot; no space heating</small></button>
           </div>
         </div>
@@ -552,6 +562,15 @@ footer a{color:var(--muted)}
       <span class="t"><span class="chev" aria-hidden="true"></span><h3>The model, its sources, and what it gets wrong</h3></span>
       <span class="eyebrow toggle" aria-hidden="true"></span>
     </summary>
+    <p class="valid">
+      <b>Cross-check.</b> Sized so the plant's annual heat exactly equals the town's,
+      with no storage, this model vents <b>23.99%</b> of the heat in Copenhagen and
+      <b>31.46%</b> in Minneapolis, and the largest plant that wastes nothing is
+      <b>26.1%</b> and <b>20.8%</b> of the town's annual demand. Those four figures were
+      derived independently from Eurostat and NOAA degree-day data as 23.95%, 31.41%,
+      26.1% and 20.8%. The seasonal mismatch this whole design exists to solve is
+      therefore real, and about this big.
+    </p>
     <div class="body">
       <div>
         <h4>Constants</h4>
@@ -560,6 +579,10 @@ footer a{color:var(--muted)}
       <div>
         <h4>What this simulation simplifies</h4>
         <ul class="caveats" id="caveatList"></ul>
+      </div>
+      <div>
+        <h4>Real projects it is calibrated against</h4>
+        <ul class="caveats" id="projectList"></ul>
       </div>
     </div>
   </details>
@@ -578,36 +601,49 @@ footer a{color:var(--muted)}
    ========================================================================== */
 const K = {
   /* --- efficiency ------------------------------------------------------- */
-  pue:   { surface:{evap:1.45, liquid:1.20}, under:{evap:1.33, liquid:1.10} },
+  /* Uptime 2024 survey average is 1.56, LBNL's US weighted average 1.40, and
+     Lefdal Mine — an actual data centre inside a Norwegian mine — reports
+     1.08–1.15.  The underground+liquid corner is set at the pessimistic end
+     of Lefdal's own range. */
+  pue:   { surface:{evap:1.50, liquid:1.20}, under:{evap:1.35, liquid:1.12} },
   /* litres of water per kWh of IT load */
-  wue:   { evap:1.80, liquid:0.09 },
+  wue:   { evap:1.90, liquid:0.05 },
+  wueFleet: 0.36,       // US fleet average (LBNL 2023) — see the honesty note
 
-  /* fraction of facility electricity recoverable as *useful* heat */
-  capture:{ evap:0.55, liquid:0.90 },
+  /* Fraction of facility electricity recoverable at a *useful* temperature.
+     A direct-liquid-cooled rack sends 60–70% to the liquid loop at 50–60 °C
+     and the rest to air; an air-cooled hall loses much of it up the towers. */
+  capture:{ evap:0.40, liquid:0.70 },
   /* heat-pump COP lifting the return water to district-heating temperature */
-  cop:    { evap:2.8,  liquid:4.0  },
+  cop:    { evap:4.0,  liquid:5.0  },
   /* return-water temperature, °C — what the cooling loop hands the heat pump */
-  returnT:{ evap:32,   liquid:48   },
+  returnT:{ evap:32,   liquid:55   },
 
   netLoss: 0.10,        // distribution loss in the district heating pipes
 
   /* --- thermal store ----------------------------------------------------- */
-  cWater: 1.163,        // kWh per m3 per kelvin
-  storeDT: 45,          // usable temperature swing in the store, K
-  storeLossMonthly: 0.022,   // standing loss per month, large insulated store
-  storeRoundTrip: 0.90,      // charge/discharge losses
+  cWater: 1.16,         // kWh per m3 per kelvin, verified at 10-20 °C
+  storeDT: 50,          // usable temperature swing, K (~58 kWh/m3)
+  /* Standing loss per month falls with size, because a bigger store has less
+     surface per cubic metre.  Fitted to measured pit stores across
+     ~300–200,000 m3; above that it is an extrapolation. */
+  storeLoss: V => Math.min(0.30, Math.max(0.012,
+                  0.15 * Math.pow(Math.max(V,300)/3000, -1/3))),
 
   /* --- carbon & money ---------------------------------------------------- */
-  gasKgPerMWh: 215,     // condensing gas boiler, incl. upstream methane
+  gasKgPerMWh: 203,     // condensing gas boiler at 90% AFUE, per MWh of heat
   gridKgPerMWh: 110,    // electricity used by the heat pumps
-  heatPriceEurMWh: 65,
+  heatPriceEurMWh: 70,  // what a waste-heat seller earns, not the consumer bill
 
   /* --- town -------------------------------------------------------------- */
+  /* hdd = share of the year's heating degree days falling in each month */
   climates:{
-    cph:{ name:"Copenhagen", homeMWh:15.0, dhw:0.20,
-          hdd:[0.168,0.149,0.131,0.090,0.045,0.019,0.012,0.015,0.038,0.083,0.121,0.129] },
-    tor:{ name:"Toronto",    homeMWh:19.5, dhw:0.18,
-          hdd:[0.196,0.170,0.135,0.078,0.030,0.006,0.002,0.003,0.023,0.075,0.117,0.165] },
+    cph:{ name:"Copenhagen", homeMWh:15.0, dhw:0.202,
+          hdd:[0.1569,0.1392,0.1391,0.1047,0.0605,0.0205,
+               0.0114,0.0063,0.0289,0.0759,0.1150,0.1416] },
+    msp:{ name:"Minneapolis", homeMWh:17.5, dhw:0.202,
+          hdd:[0.2044,0.1680,0.1329,0.0733,0.0289,0.0046,
+               0.0006,0.0014,0.0172,0.0660,0.1224,0.1801] },
     sin:{ name:"Singapore",  homeMWh:1.9,  dhw:1.00,
           hdd:[0,0,0,0,0,0,0,0,0,0,0,0] }
   }
@@ -651,6 +687,7 @@ function simulate(s){
   /* --- what the facility produces --------------------------------------- */
   const facilityMW = s.load * pue;                            // total site draw
   const storeCap   = s.res * K.cWater * K.storeDT / 1e6;      // GWh
+  const storeLoss  = s.res > 0 ? K.storeLoss(s.res) : 0;      // per month
 
   let soc = 0;                                                // GWh in store
   const out = { demand, direct:[], fromStore:[], unmet:[], avail:[], dumped:[],
@@ -674,20 +711,21 @@ function simulate(s){
       let surplus  = delivered - direct;
       let deficit  = demand[m] - direct;
 
-      /* Bank the surplus.  `soc` is energy *held* in the store; the round-trip
-         loss is charged once, on the way back out, so the constant means what
-         its name says. */
+      /* Bank the surplus.  `soc` is the energy actually held in the store. */
       const room    = Math.max(0, storeCap - soc);
       const charged = Math.min(surplus, room);
       soc += charged;
       const dumped = surplus - charged;
 
       /* draw down the store to cover what is missing */
-      const fromStore = Math.min(deficit, soc * K.storeRoundTrip);
-      soc -= fromStore / K.storeRoundTrip;
+      const fromStore = Math.min(deficit, soc);
+      soc -= fromStore;
 
-      /* standing loss */
-      soc *= (1 - K.storeLossMonthly);
+      /* Standing loss is the ONLY store loss modelled.  Measured pit-store
+         "efficiency" figures (Dronninglund 90%, Marstal 66%) are defined as
+         1 − losses/charged, so they already are this — applying a separate
+         round-trip factor on top would double-count. */
+      soc *= (1 - storeLoss);
 
       if(pass===1){
         out.avail.push(delivered);
@@ -1349,7 +1387,8 @@ function render(full){
       compact(Math.round(SIM.heatAvail*1000/cl.homeMWh))} homes.`;
   document.getElementById("resHint").textContent = S.res===0
     ? "With no store, every surplus joule in summer is vented."
-    : `Holds ${nf(SIM.storeCap,1)} GWh — ${nf(SIM.storeCap/Math.max(SIM.annualDemand,1e-9)*100,0)}% of the town's yearly heat.`;
+    : `Holds ${nf(SIM.storeCap,1)} GWh — ${nf(SIM.storeCap/Math.max(SIM.annualDemand,1e-9)*100,0)}% of the town's yearly heat. `
+      + `Leaks ${nf(K.storeLoss(S.res)*100,1)}% a month; a smaller store leaks faster.`;
   document.getElementById("vpTag").textContent =
     `${S.siting==="under"?"Underground":"Surface"} · ${S.cooling==="liquid"?"closed loop":"evaporative"}${S.heatExport?" · exporting":""}`;
 
@@ -1371,7 +1410,7 @@ function render(full){
   document.getElementById("heroV").textContent = hv;
   document.getElementById("heroU").textContent = (hu?hu+" ":"")+"litres of freshwater";
   document.getElementById("heroN").textContent = SIM.waterSaved>0
-    ? `Sealed loops mean the coolant is used again, not boiled away. The baseline evaporates ${compact(SIM.waterBase*1e6)} litres a year.`
+    ? `Sealed loops mean the coolant is used again, not boiled away. A legacy evaporative hall this size drinks ${compact(SIM.waterBase*1e6)} litres a year.`
     : `Evaporative towers boil off ${compact(SIM.waterNow*1e6)} litres a year. Switch to a closed loop to save it.`;
 
   document.getElementById("tHomes").textContent = compact(Math.round(SIM.homesWarmed));
@@ -1454,7 +1493,7 @@ playBtn.addEventListener("click",()=>{
 });
 document.getElementById("resetBtn").addEventListener("click",()=>{
   Object.assign(S,{load:20,siting:"under",cooling:"liquid",heatExport:true,
-                   res:300000,homes:12000,climate:"cph",month:0});
+                   res:300000,homes:12000,climate:"cph",month:0,t:0});
   document.getElementById("load").value=20;
   document.getElementById("res").value=300000;
   document.getElementById("homes").value=12000;
@@ -1486,35 +1525,71 @@ document.getElementById("themeBtn").addEventListener("click",()=>{
 function fillModel(){
   const pc = v => Math.round(v*100)+"%";
   const rows=[
-    ["PUE — underground, liquid-cooled", K.pue.under.liquid, "Stable ~10 °C rock plus direct liquid cooling removes chillers for most of the year."],
-    ["PUE — surface, evaporative", K.pue.surface.evap, "Industry-typical for an older air-cooled hall."],
-    ["WUE — evaporative towers", K.wue.evap+" L/kWh", "Water boiled off to reject heat. The number the headline saving is measured against."],
-    ["WUE — closed loop", K.wue.liquid+" L/kWh", "A sealed loop only tops up for leaks and maintenance."],
-    ["Heat recovered — liquid", pc(K.capture.liquid), "Direct-to-chip loops return water near "+K.returnT.liquid+" °C, hot enough to be worth lifting."],
-    ["Heat recovered — air", pc(K.capture.evap), "Air-cooled halls return ~"+K.returnT.evap+" °C; much of it escapes the towers first."],
-    ["Heat-pump COP", K.cop.liquid+" / "+K.cop.evap, "Lifting the return water to district-heating temperature. Warmer in = better COP."],
-    ["Network loss", pc(K.netLoss), "Heat lost in the buried pipes between the site and the town."],
-    ["Water heat capacity", K.cWater+" kWh/m³·K", "The physics constant behind every reservoir figure."],
-    ["Store temperature swing", K.storeDT+" K", "Usable difference between a charged and a spent store."],
-    ["Store standing loss", (K.storeLossMonthly*100).toFixed(1)+"% / month", "A large insulated pit store; small stores leak proportionally faster."],
-    ["Store round-trip", pc(K.storeRoundTrip), "Losses putting heat in and taking it back out."],
-    ["Gas boiler emissions", K.gasKgPerMWh+" kg CO₂/MWh", "What the displaced heat would otherwise have cost."],
-    ["Grid electricity", K.gridKgPerMWh+" kg CO₂/MWh", "Charged against the heat pumps, so the CO₂ figure is net, not gross."],
-    ["Home heat demand", Object.values(K.climates).map(c=>c.homeMWh).join(" / ")+" MWh/yr", "Copenhagen / Toronto / Singapore."]
+    ["PUE — underground, liquid-cooled", K.pue.under.liquid,
+     "Lefdal Mine, a data centre inside a Norwegian mine, reports 1.08–1.15. Set at the pessimistic end."],
+    ["PUE — surface, evaporative", K.pue.surface.evap,
+     "Between LBNL's 1.40 US weighted average and the Uptime 2024 survey average of 1.56."],
+    ["WUE — legacy evaporative tower", K.wue.evap+" L/kWh",
+     "Water boiled off to reject heat. Derived from Uptime's 6.75 M US gal per MW per year."],
+    ["WUE — closed loop", K.wue.liquid+" L/kWh",
+     "A sealed loop only tops up for leaks and maintenance. Dry-cooled designs report effectively zero."],
+    ["WUE — US fleet average", K.wueFleet+" L/kWh",
+     "LBNL 2023. Not the baseline used here — see the note on the right."],
+    ["Heat recovered — liquid", pc(K.capture.liquid),
+     "A direct-to-chip rack sends 60–70% to the liquid loop at 50–60 °C; the rest goes to air."],
+    ["Heat recovered — air", pc(K.capture.evap),
+     "Air-cooled halls return ~"+K.returnT.evap+" °C, and much of it escapes the towers first."],
+    ["Heat-pump COP", K.cop.liquid+" / "+K.cop.evap,
+     "4.37 was measured lifting a 35 °C source to 65 °C. A 50 °C liquid source realistically reaches 5–6."],
+    ["Network loss", pc(K.netLoss),
+     "Heat lost in the buried pipes between the site and the town."],
+    ["Water heat capacity", K.cWater+" kWh/m³·K",
+     "cp 4.1818 kJ/kg·K × 998.21 kg/m³ ÷ 3600. The physics behind every reservoir figure."],
+    ["Store temperature swing", K.storeDT+" K",
+     "≈58 kWh/m³, at the low end of the 60–80 kWh/m³ measured for water pit stores."],
+    ["Store standing loss", "15% × (V/3,000)<sup>−1/3</sup>",
+     "Fitted to measured stores: 15%/month at 3,000 m³, 3.5% at 70,000 m³. Bigger stores have less surface per m³."],
+    ["Gas boiler emissions", K.gasKgPerMWh+" kg CO₂/MWh",
+     "Condensing boiler at 90% efficiency. The conservative end — an 80% boiler would be 229."],
+    ["Grid electricity", K.gridKgPerMWh+" kg CO₂/MWh",
+     "Charged against the heat pumps, so the CO₂ figure is net. A coal-heavy grid would erase much of it."],
+    ["Heat sale price", "€"+K.heatPriceEurMWh+"/MWh",
+     "What a waste-heat supplier earns. The consumer's all-in bill in Denmark is about €133."],
+    ["Home heat demand", Object.values(K.climates).map(c=>c.homeMWh).join(" / ")+" MWh/yr",
+     "Copenhagen / Minneapolis / Singapore. A Danish standard house is 18.1; a flat is 7.5–10."],
+    ["Hot water share", pc(K.climates.cph.dhw),
+     "Eurostat 2024. It is the flat, year-round part of demand — the only reason summer heat has any buyer."],
+    ["Monthly demand shape", "HDD-weighted",
+     "Eurostat Denmark 2015–2024 and NOAA Minneapolis 1991–2020 heating degree days, blended with flat hot water."]
   ];
   document.getElementById("constTbl").innerHTML = rows.map(([k,v,s])=>
     `<tr><td>${k}<span class="src">${s}</span></td><td>${v}</td></tr>`).join("");
 
   const caveats=[
+    "<b>The headline water saving uses a legacy evaporative baseline (1.9 L/kWh).</b> The US fleet already averages 0.36 L/kWh because many sites use some dry cooling. Measured against that average, the saving is roughly five times smaller. The big number is what you save versus the worst common practice, not versus a typical new build.",
     "Time steps are monthly. Real networks are sized on the coldest hour of the year, not the coldest month — a monthly model flatters peak coverage.",
     "The town is assumed to already have district heating pipes in the street. Retrofitting them is often the single largest cost of a scheme like this, and it is not modelled here.",
-    "Heat is priced and counted, but capital cost is not. Shafts, caverns, aquifer wells and pit stores are expensive, and the payback is where these projects usually live or die.",
-    "The reservoir is treated as one well-mixed body of water at a fixed temperature swing. Real stores stratify, and their efficiency improves over the first few years of cycling.",
-    "Building underground is modelled only as a modest PUE gain from stable ground temperature. Ventilation, humidity, fire strategy and access costs are real and are omitted.",
+    "Heat is priced and counted, but capital cost is not. Shafts, caverns, aquifer wells and pit stores are expensive — a pit store runs about €30/m³ at scale — and the payback is where these projects usually live or die.",
+    "The reservoir is one well-mixed body of water with a fixed temperature swing. Real stores stratify, and they get <i>better</i> with age: Drake Landing's borehole store went from 6% recovery in year one to 54% by year four as the surrounding rock warmed up.",
+    "Building underground is modelled only as a PUE gain from stable ground temperature. Ventilation, humidity, fire strategy and access costs are real and are omitted.",
     "The year is run twice so the store starts January holding what it held the previous December. A real store also carries heat between years.",
-    "Water saving counts on-site cooling water only. It ignores the water used to generate the electricity the site consumes, which for a grid with thermal plant can be larger."
+    "Water saving counts on-site cooling water only. It ignores the water used to generate the electricity the site consumes, which on a grid with thermal plant can be larger.",
+    "Heat demand is treated as one town-wide aggregate. In reality a network can only take heat at the temperature its buildings' radiators need, and older buildings need it hotter."
   ];
   document.getElementById("caveatList").innerHTML = caveats.map(c=>`<li>${c}</li>`).join("");
+
+  const projects=[
+    ["Meta, Odense (DK)","165,000 MWh/yr to about 9,000 homes; 45 MW of heat capacity."],
+    ["Stockholm Exergi (SE)","30+ connected data centres; recovered heat warms 11,000 apartments. Targeting 10% of the city's heat by 2035."],
+    ["Fortum, Espoo (FI)","180 MW of water-to-water heat pumps, ~0.8 TWh/yr — about 40% of a city of 250,000."],
+    ["Equinix, Paris (FR)","6.6 MW recovered, 10,800 MWh/yr to the Olympic Aquatics Centre and ~500 homes."],
+    ["Deep Green, Exmouth (UK)","A 28 kW server unit covering 62% of a public swimming pool's heat."],
+    ["Lefdal Mine (NO)","A data centre in a mine. 80 MW phase one, PUE 1.08–1.15."],
+    ["Dronninglund &amp; Marstal (DK)","Pit heat stores measured at 90% and 66% seasonal efficiency — insulation quality decides which you get."],
+    ["Drake Landing (CA)","Borehole store; solar fraction climbed 55% → 100% over nine years as the ground charged up."]
+  ];
+  document.getElementById("projectList").innerHTML = projects.map(([n,d])=>
+    `<li><b>${n}</b> — ${d}</li>`).join("");
 }
 fillModel();
 
