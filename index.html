@@ -1,0 +1,1540 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Energy Saver — underground data centre heat-reuse simulator</title>
+<meta name="description" content="An interactive simulation of a data centre built underground that sends its waste heat to the town above and banks the summer surplus in a seasonal thermal reservoir.">
+<style>
+/* ============================================================
+   TOKENS
+   ============================================================ */
+:root{
+  color-scheme: light;
+  --plane:#eef2ea;
+  --surface:#fbfcfa;
+  --surface-2:#f4f7f1;
+  --ink:#101a13;
+  --ink-2:#4d5a51;
+  --muted:#7d8a80;
+  --grid:#e3e8de;
+  --axis:#c8d0c5;
+  --hair:rgba(16,26,19,.11);
+  --hair-2:rgba(16,26,19,.06);
+  --accent:#14663a;
+  --accent-2:#1a8049;
+  --accent-soft:#e2efe7;
+
+  /* data colours — validated, see MODEL panel */
+  --heat:#eb6834;      /* heat direct from the data centre */
+  --store:#1baf7a;     /* heat from the thermal reservoir  */
+  --water:#2a78d6;     /* water                            */
+  --gap:#898781;       /* unmet demand / fossil backup     */
+
+  --r:10px;
+  --sh:0 1px 2px rgba(16,26,19,.05), 0 6px 20px -12px rgba(16,26,19,.22);
+}
+@media (prefers-color-scheme: dark){
+  :root:where(:not([data-theme="light"])){
+    color-scheme: dark;
+    --plane:#0b0e0c;
+    --surface:#141815;
+    --surface-2:#1b201c;
+    --ink:#ffffff;
+    --ink-2:#b7c2b8;
+    --muted:#8b968c;
+    --grid:#262d27;
+    --axis:#333b34;
+    --hair:rgba(255,255,255,.12);
+    --hair-2:rgba(255,255,255,.06);
+    --accent:#4ec98a;
+    --accent-2:#5fd697;
+    --accent-soft:#17291f;
+    --heat:#d95926;
+    --store:#199e70;
+    --water:#3987e5;
+    --gap:#898781;
+    --sh:0 1px 2px rgba(0,0,0,.4), 0 6px 20px -12px rgba(0,0,0,.8);
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --plane:#0b0e0c; --surface:#141815; --surface-2:#1b201c;
+  --ink:#ffffff; --ink-2:#b7c2b8; --muted:#8b968c;
+  --grid:#262d27; --axis:#333b34;
+  --hair:rgba(255,255,255,.12); --hair-2:rgba(255,255,255,.06);
+  --accent:#4ec98a; --accent-2:#5fd697; --accent-soft:#17291f;
+  --heat:#d95926; --store:#199e70; --water:#3987e5; --gap:#898781;
+  --sh:0 1px 2px rgba(0,0,0,.4), 0 6px 20px -12px rgba(0,0,0,.8);
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{
+  background:var(--plane);
+  color:var(--ink);
+  font:400 15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
+  padding:20px;
+  min-height:100vh;
+}
+@media (max-width:720px){ body{padding:12px} }
+
+.app{max-width:1440px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+
+/* ============================================================
+   PRIMITIVES
+   ============================================================ */
+.card{
+  background:var(--surface);
+  border:1px solid var(--hair);
+  border-radius:var(--r);
+  box-shadow:var(--sh);
+}
+.card-h{
+  display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+  padding:14px 16px 0;
+}
+.card-h h3{font-size:13px;font-weight:600;letter-spacing:.01em}
+.card-h .sub{font-size:12px;color:var(--muted)}
+.eyebrow{
+  font-size:10.5px;font-weight:650;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--muted);
+}
+
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+.btn{
+  display:inline-flex;align-items:center;gap:7px;
+  padding:8px 14px;border-radius:8px;
+  border:1px solid var(--hair);background:var(--surface);
+  font-size:13px;font-weight:550;
+  transition:background .13s,border-color .13s,transform .06s;
+  white-space:nowrap;
+}
+.btn:hover{background:var(--surface-2);border-color:var(--axis)}
+.btn:active{transform:translateY(.5px)}
+.btn:focus-visible,[tabindex]:focus-visible,input:focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px;
+}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#08110b}
+.btn.primary:hover{background:var(--accent-2);border-color:var(--accent-2)}
+.btn .ico{width:11px;height:11px;flex:none}
+
+/* ============================================================
+   TOP BAR
+   ============================================================ */
+.topbar{
+  display:flex;align-items:center;justify-content:space-between;
+  gap:20px;flex-wrap:wrap;
+  padding:14px 18px;
+}
+.brand{display:flex;align-items:center;gap:12px;min-width:0}
+.brand .mark{
+  width:34px;height:34px;border-radius:9px;flex:none;position:relative;
+  background:linear-gradient(170deg,var(--accent-2),var(--accent));
+  overflow:hidden;
+}
+.brand .mark::before{ /* horizon line */
+  content:"";position:absolute;left:0;right:0;top:41%;height:1.5px;background:rgba(255,255,255,.55);
+}
+.brand .mark::after{ /* rising arrow */
+  content:"";position:absolute;left:50%;top:52%;width:7px;height:7px;
+  border-left:1.8px solid #fff;border-top:1.8px solid #fff;
+  transform:translateX(-50%) rotate(45deg);
+}
+.brand h1{font-size:16px;font-weight:650;letter-spacing:-.01em;line-height:1.25}
+.brand p{font-size:12px;color:var(--muted);line-height:1.3}
+
+.transport{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.clock{
+  display:flex;align-items:baseline;gap:8px;
+  padding:6px 12px;border-radius:8px;background:var(--surface-2);
+  border:1px solid var(--hair-2);
+}
+.clock .mo{font-size:15px;font-weight:650;letter-spacing:.04em;min-width:2.6em}
+.clock .season{font-size:11.5px;color:var(--muted)}
+.speeds{display:flex;border:1px solid var(--hair);border-radius:8px;overflow:hidden}
+.speeds button{padding:7px 10px;font-size:12px;font-weight:550;color:var(--ink-2)}
+.speeds button+button{border-left:1px solid var(--hair)}
+.speeds button[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent)}
+
+/* ============================================================
+   STAGE
+   ============================================================ */
+.stage{
+  display:grid;
+  grid-template-columns:272px minmax(0,1fr) 268px;
+  gap:16px;
+  align-items:stretch;
+}
+@media (max-width:1180px){ .stage{grid-template-columns:260px minmax(0,1fr)} }
+@media (max-width:860px){ .stage{grid-template-columns:minmax(0,1fr)} }
+
+.panel{padding:16px;display:flex;flex-direction:column;gap:16px}
+.panel .sect{display:flex;flex-direction:column;gap:11px}
+.panel .sect+.sect{padding-top:15px;border-top:1px solid var(--hair-2)}
+
+/* --- sliders --- */
+.ctl{display:flex;flex-direction:column;gap:6px}
+.ctl .row{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.ctl label{font-size:12.5px;font-weight:550;color:var(--ink-2)}
+.ctl .val{font-size:12.5px;font-weight:650;font-variant-numeric:tabular-nums}
+.ctl .hint{font-size:11px;color:var(--muted);line-height:1.35}
+input[type=range]{
+  -webkit-appearance:none;appearance:none;width:100%;height:18px;background:none;cursor:pointer;
+}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--grid)}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--grid)}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:15px;height:15px;border-radius:50%;
+  background:var(--accent);border:2.5px solid var(--surface);
+  box-shadow:0 0 0 1px var(--accent);margin-top:-5.5px;
+}
+input[type=range]::-moz-range-thumb{
+  width:15px;height:15px;border-radius:50%;background:var(--accent);
+  border:2.5px solid var(--surface);box-shadow:0 0 0 1px var(--accent);
+}
+
+/* --- segmented --- */
+.seg{display:flex;border:1px solid var(--hair);border-radius:8px;overflow:hidden}
+.seg button{
+  flex:1;padding:8px 6px;font-size:12px;font-weight:550;color:var(--ink-2);
+  line-height:1.25;transition:background .13s,color .13s;
+}
+.seg button+button{border-left:1px solid var(--hair)}
+.seg button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.seg.stack{flex-direction:column}
+.seg.stack button+button{border-left:none;border-top:1px solid var(--hair)}
+.seg button small{display:block;font-size:10.5px;font-weight:450;opacity:.72;margin-top:1px}
+
+/* --- switch --- */
+.sw{display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer}
+.sw .lbl{font-size:12.5px;font-weight:550;color:var(--ink-2)}
+.sw .track{
+  width:38px;height:21px;border-radius:11px;background:var(--grid);flex:none;
+  position:relative;transition:background .16s;
+}
+.sw .track::after{
+  content:"";position:absolute;top:2.5px;left:2.5px;width:16px;height:16px;border-radius:50%;
+  background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .16s;
+}
+.sw[aria-checked="true"] .track{background:var(--accent)}
+.sw[aria-checked="true"] .track::after{transform:translateX(17px)}
+
+/* ============================================================
+   VIEWPORT (cross-section)
+   ============================================================ */
+.viewport{position:relative;overflow:hidden;min-height:420px;padding:0}
+#scene{display:block;width:100%;height:100%;position:absolute;inset:0}
+.vp-top{
+  position:absolute;top:12px;left:14px;right:14px;z-index:2;
+  display:flex;justify-content:space-between;align-items:flex-start;gap:12px;
+  pointer-events:none;
+}
+.vp-tag{
+  font-size:10.5px;font-weight:650;letter-spacing:.09em;text-transform:uppercase;
+  color:#0f2419;background:rgba(255,255,255,.74);backdrop-filter:blur(6px);
+  padding:4px 8px;border-radius:6px;
+}
+@media (prefers-color-scheme:dark){
+  :root:where(:not([data-theme="light"])) .vp-tag{color:#dfe9e0;background:rgba(8,14,10,.6)}
+}
+:root[data-theme="dark"] .vp-tag{color:#dfe9e0;background:rgba(8,14,10,.6)}
+.vp-key{
+  position:absolute;bottom:12px;left:14px;z-index:2;
+  display:flex;flex-wrap:wrap;gap:5px 12px;pointer-events:none;
+  background:rgba(8,14,10,.5);backdrop-filter:blur(8px);
+  padding:7px 10px;border-radius:8px;
+}
+.vp-key span{display:flex;align-items:center;gap:6px;font-size:11px;color:#eaf1ea;font-weight:500}
+.vp-key i{width:9px;height:9px;border-radius:2.5px;display:block;flex:none}
+
+/* ============================================================
+   READOUTS
+   ============================================================ */
+.hero{display:flex;flex-direction:column;gap:2px}
+.hero .v{font-size:36px;font-weight:680;letter-spacing:-.025em;line-height:1.02}
+.hero .u{font-size:12.5px;font-weight:550;color:var(--ink-2)}
+.hero .n{font-size:11.5px;color:var(--muted);line-height:1.4;margin-top:5px}
+
+.tiles{display:flex;flex-direction:column;gap:13px}
+.tile{display:flex;flex-direction:column;gap:1px}
+.tile .k{font-size:11.5px;color:var(--muted)}
+.tile .v{font-size:19px;font-weight:640;letter-spacing:-.012em}
+.tile .v small{font-size:12px;font-weight:520;color:var(--ink-2);letter-spacing:0}
+.meter{height:5px;border-radius:3px;background:var(--grid);overflow:hidden;margin-top:5px}
+.meter i{display:block;height:100%;border-radius:3px;transition:width .3s ease}
+
+.warnbox{
+  display:flex;gap:8px;align-items:flex-start;
+  font-size:11.5px;line-height:1.45;color:var(--ink-2);
+  background:var(--surface-2);border:1px solid var(--hair-2);
+  border-radius:8px;padding:9px 10px;
+}
+.warnbox b{color:var(--ink);font-weight:620}
+.warnbox .ic{flex:none;font-size:12px;line-height:1.2}
+
+/* ============================================================
+   CHARTS
+   ============================================================ */
+.charts{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:16px}
+@media (max-width:1180px){ .charts{grid-template-columns:1fr 1fr} }
+@media (max-width:760px){ .charts{grid-template-columns:1fr} }
+.chart-card{display:flex;flex-direction:column;padding-bottom:14px}
+.legend{display:flex;flex-wrap:wrap;gap:5px 14px;padding:9px 16px 2px}
+.legend span{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ink-2)}
+.legend i{width:10px;height:10px;border-radius:3px;display:block;flex:none}
+.legend i.ln{height:2.5px;border-radius:2px;width:14px}
+.plotwrap{position:relative;padding:2px 8px 0}
+.plotwrap svg{display:block;width:100%;height:auto;overflow:visible}
+.tt{
+  position:absolute;z-index:6;pointer-events:none;opacity:0;
+  transform:translate(-50%,-100%);transition:opacity .1s;
+  background:var(--surface);border:1px solid var(--hair);border-radius:8px;
+  box-shadow:0 3px 14px rgba(16,26,19,.16);
+  padding:8px 10px;font-size:11.5px;min-width:132px;
+}
+.tt.on{opacity:1}
+.tt .h{font-weight:650;font-size:11.5px;margin-bottom:5px}
+.tt .r{display:flex;align-items:center;gap:7px;justify-content:space-between;line-height:1.65}
+.tt .r .l{display:flex;align-items:center;gap:6px;color:var(--ink-2)}
+.tt .r i{width:8px;height:8px;border-radius:2px;display:block;flex:none}
+.tt .r b{font-weight:620;font-variant-numeric:tabular-nums}
+
+table.data{width:100%;border-collapse:collapse;font-size:11.5px;font-variant-numeric:tabular-nums}
+table.data th,table.data td{padding:4px 8px;text-align:right;border-bottom:1px solid var(--hair-2)}
+table.data th:first-child,table.data td:first-child{text-align:left}
+table.data th{font-weight:600;color:var(--muted);font-size:10.5px;letter-spacing:.05em;text-transform:uppercase}
+.tblwrap{max-height:238px;overflow:auto;padding:0 8px}
+.linkbtn{
+  font-size:11.5px;color:var(--accent);font-weight:550;text-decoration:underline;
+  text-underline-offset:2px;text-decoration-thickness:1px;
+}
+
+/* ============================================================
+   MODEL PANEL
+   ============================================================ */
+.model summary{
+  list-style:none;cursor:pointer;padding:14px 18px;
+  display:flex;align-items:center;gap:10px;justify-content:space-between;
+}
+.model summary::-webkit-details-marker{display:none}
+.model summary .t{display:flex;align-items:center;gap:10px}
+.model summary h3{font-size:13px;font-weight:600}
+.model summary .chev{
+  width:8px;height:8px;border-right:1.6px solid var(--muted);border-bottom:1.6px solid var(--muted);
+  transform:rotate(45deg);transition:transform .16s;margin-right:2px;
+}
+.model[open] summary .chev{transform:rotate(-135deg)}
+.model summary .toggle::after{content:"open"}
+.model[open] summary .toggle::after{content:"close"}
+.model .body{padding:2px 18px 20px;display:grid;grid-template-columns:1fr 1fr;gap:26px}
+@media (max-width:860px){ .model .body{grid-template-columns:1fr} }
+.model h4{
+  font-size:10.5px;font-weight:650;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--muted);margin-bottom:9px;
+}
+.model .body > div + div h4{margin-top:0}
+.consts{width:100%;border-collapse:collapse;font-size:12px}
+.consts td{padding:5px 0;border-bottom:1px solid var(--hair-2);vertical-align:top}
+.consts td:nth-child(2){text-align:right;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:12px}
+.consts .src{display:block;font-size:10.5px;color:var(--muted);margin-top:1px}
+.caveats{list-style:none;display:flex;flex-direction:column;gap:8px}
+.caveats li{font-size:12px;line-height:1.5;color:var(--ink-2);padding-left:15px;position:relative}
+.caveats li::before{content:"";position:absolute;left:0;top:8px;width:5px;height:5px;border-radius:50%;background:var(--axis)}
+.caveats a,.model p a{color:var(--accent)}
+.model p{font-size:12px;line-height:1.55;color:var(--ink-2);margin-bottom:12px}
+
+footer{
+  display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;
+  padding:2px 4px 10px;font-size:11.5px;color:var(--muted);
+}
+footer a{color:var(--muted)}
+
+@media (prefers-reduced-motion:reduce){
+  *{transition-duration:.01ms !important;animation-duration:.01ms !important}
+}
+</style>
+</head>
+<body data-palette="#eb6834,#1baf7a,#2a78d6">
+
+<div class="app">
+
+  <!-- ============================ TOP BAR ============================ -->
+  <header class="card topbar">
+    <div class="brand">
+      <div class="mark" aria-hidden="true"></div>
+      <div>
+        <h1>Energy&nbsp;Saver</h1>
+        <p>Underground data centre &middot; heat reuse &amp; seasonal storage</p>
+      </div>
+    </div>
+    <div class="transport">
+      <div class="clock">
+        <span class="mo" id="moLabel">JAN</span>
+        <span class="season" id="seasonLabel">deep winter</span>
+      </div>
+      <div class="speeds" role="group" aria-label="Simulation speed">
+        <button data-speed="900" aria-pressed="false">0.5&times;</button>
+        <button data-speed="450" aria-pressed="true">1&times;</button>
+        <button data-speed="170" aria-pressed="false">3&times;</button>
+      </div>
+      <button class="btn primary" id="playBtn" aria-label="Run the year">
+        <svg class="ico" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2 1l9 5-9 5z"/></svg>
+        <span id="playTxt">Run year</span>
+      </button>
+      <button class="btn" id="resetBtn">Reset</button>
+    </div>
+  </header>
+
+  <!-- ============================ STAGE ============================ -->
+  <div class="stage">
+
+    <!-- ---------- CONTROLS ---------- -->
+    <aside class="card panel" aria-label="Facility controls">
+
+      <div class="sect">
+        <div class="eyebrow">The facility</div>
+
+        <div class="ctl">
+          <div class="row"><label for="load">IT load</label><span class="val" id="loadV">20 MW</span></div>
+          <input type="range" id="load" min="2" max="150" step="1" value="20">
+          <div class="hint" id="loadHint">The servers' own electricity draw.</div>
+        </div>
+
+        <div class="ctl">
+          <div class="row"><label id="sitingLbl">Siting</label></div>
+          <div class="seg" role="group" aria-labelledby="sitingLbl" id="siting">
+            <button data-v="surface" aria-pressed="false">Surface<small>open air</small></button>
+            <button data-v="under"   aria-pressed="true">Underground<small>&minus;40 m</small></button>
+          </div>
+        </div>
+
+        <div class="ctl">
+          <div class="row"><label id="coolLbl">Cooling</label></div>
+          <div class="seg stack" role="group" aria-labelledby="coolLbl" id="cooling">
+            <button data-v="evap"   aria-pressed="false">Evaporative towers<small>cheap, drinks water, low-grade heat</small></button>
+            <button data-v="liquid" aria-pressed="true">Closed-loop liquid<small>sealed water, hot enough to reuse</small></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sect">
+        <div class="eyebrow">Heat network</div>
+
+        <div class="sw" id="exportSw" role="switch" aria-checked="true" tabindex="0">
+          <span class="lbl">Export heat to the town</span>
+          <span class="track" aria-hidden="true"></span>
+        </div>
+
+        <div class="ctl">
+          <div class="row"><label for="res">Thermal reservoir</label><span class="val" id="resV">300,000 m&sup3;</span></div>
+          <input type="range" id="res" min="0" max="1000000" step="25000" value="300000">
+          <div class="hint" id="resHint">A water-filled pit or aquifer that banks summer heat for winter.</div>
+        </div>
+      </div>
+
+      <div class="sect">
+        <div class="eyebrow">The town above</div>
+
+        <div class="ctl">
+          <div class="row"><label for="homes">Homes connected</label><span class="val" id="homesV">12,000</span></div>
+          <input type="range" id="homes" min="500" max="60000" step="500" value="12000">
+        </div>
+
+        <div class="ctl">
+          <div class="row"><label id="climLbl">Climate</label></div>
+          <div class="seg stack" role="group" aria-labelledby="climLbl" id="climate">
+            <button data-v="cph" aria-pressed="true">Copenhagen<small>cold-temperate &middot; long heating season</small></button>
+            <button data-v="tor" aria-pressed="false">Toronto<small>cold continental &middot; sharp winter</small></button>
+            <button data-v="sin" aria-pressed="false">Singapore<small>tropical &middot; no space heating</small></button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ---------- CROSS SECTION ---------- -->
+    <section class="card viewport" aria-label="Cross-section of the site">
+      <canvas id="scene"></canvas>
+      <div class="vp-top">
+        <span class="vp-tag" id="vpTag">Underground &middot; closed loop</span>
+      </div>
+      <div class="vp-key" id="vpKey"></div>
+    </section>
+
+    <!-- ---------- READOUTS ---------- -->
+    <aside class="card panel" aria-label="Annual results">
+      <div class="sect">
+        <div class="eyebrow">Water saved per year</div>
+        <div class="hero">
+          <span class="v" id="heroV">—</span>
+          <span class="u" id="heroU">litres</span>
+          <span class="n" id="heroN">vs. the same servers on conventional evaporative cooling.</span>
+        </div>
+      </div>
+
+      <div class="sect tiles">
+        <div class="tile">
+          <span class="k">Homes kept warm</span>
+          <span class="v" id="tHomes">—</span>
+          <div class="meter"><i id="mHomes" style="background:var(--heat);width:0%"></i></div>
+        </div>
+        <div class="tile">
+          <span class="k">Waste heat put to use</span>
+          <span class="v" id="tReuse">—</span>
+          <div class="meter"><i id="mReuse" style="background:var(--store);width:0%"></i></div>
+        </div>
+        <div class="tile">
+          <span class="k">Reservoir charge <small id="tResSub"></small></span>
+          <span class="v" id="tRes">—</span>
+          <div class="meter"><i id="mRes" style="background:var(--store);width:0%"></i></div>
+        </div>
+        <div class="tile">
+          <span class="k">Net CO<sub>2</sub> avoided</span>
+          <span class="v" id="tCo2">—</span>
+        </div>
+        <div class="tile">
+          <span class="k">Heat sold to the network</span>
+          <span class="v" id="tRev">—</span>
+        </div>
+        <div class="tile">
+          <span class="k">PUE &middot; WUE</span>
+          <span class="v" id="tEff">—</span>
+        </div>
+      </div>
+
+      <div class="sect">
+        <div class="warnbox" id="verdict"><span class="ic">•</span><span id="verdictTxt">—</span></div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ============================ CHARTS ============================ -->
+  <div class="charts">
+
+    <section class="card chart-card">
+      <div class="card-h">
+        <h3>Where the town's heat comes from <span class="sub">GWh per month</span></h3>
+        <button class="linkbtn" data-table="c1">Table</button>
+      </div>
+      <div class="legend">
+        <span><i style="background:var(--heat)"></i>Direct from data centre</span>
+        <span><i style="background:var(--store)"></i>From the reservoir</span>
+        <span><i style="background:var(--gap)"></i>Unmet — gas boilers</span>
+        <span><i class="ln" style="background:var(--ink)"></i>Heat available</span>
+      </div>
+      <div class="plotwrap" id="c1w"><svg id="c1" viewBox="0 0 560 226" role="img" aria-label="Monthly heat supply to the town by source"></svg><div class="tt" id="c1t"></div></div>
+      <div class="tblwrap" id="c1tbl" hidden></div>
+    </section>
+
+    <section class="card chart-card">
+      <div class="card-h">
+        <h3>Thermal reservoir <span class="sub">GWh in store</span></h3>
+        <button class="linkbtn" data-table="c2">Table</button>
+      </div>
+      <div class="legend"><span><i style="background:var(--store)"></i>Energy in store, GWh</span></div>
+      <div class="plotwrap" id="c2w"><svg id="c2" viewBox="0 0 380 226" role="img" aria-label="Energy held in the thermal reservoir through the year"></svg><div class="tt" id="c2t"></div></div>
+      <div class="tblwrap" id="c2tbl" hidden></div>
+    </section>
+
+    <section class="card chart-card">
+      <div class="card-h">
+        <h3>Cooling water drawn</h3>
+        <span class="sub">million litres / year</span>
+      </div>
+      <div class="legend"><span><i style="background:var(--water)"></i>Freshwater consumed</span></div>
+      <div class="plotwrap"><svg id="c3" viewBox="0 0 380 226" role="img" aria-label="Annual cooling water use, conventional baseline versus this design"></svg></div>
+    </section>
+  </div>
+
+  <!-- ============================ MODEL ============================ -->
+  <details class="card model" id="modelPanel">
+    <summary>
+      <span class="t"><span class="chev" aria-hidden="true"></span><h3>The model, its sources, and what it gets wrong</h3></span>
+      <span class="eyebrow toggle" aria-hidden="true"></span>
+    </summary>
+    <div class="body">
+      <div>
+        <h4>Constants</h4>
+        <table class="consts" id="constTbl"></table>
+      </div>
+      <div>
+        <h4>What this simulation simplifies</h4>
+        <ul class="caveats" id="caveatList"></ul>
+      </div>
+    </div>
+  </details>
+
+  <footer>
+    <span>Energy Saver — an illustrative model, not an engineering study.</span>
+    <button class="linkbtn" id="themeBtn">Switch theme</button>
+  </footer>
+</div>
+
+<script>
+"use strict";
+/* ==========================================================================
+   1. CONSTANTS  — every number here is listed with its source in the
+      "model" panel at the foot of the page.
+   ========================================================================== */
+const K = {
+  /* --- efficiency ------------------------------------------------------- */
+  pue:   { surface:{evap:1.45, liquid:1.20}, under:{evap:1.33, liquid:1.10} },
+  /* litres of water per kWh of IT load */
+  wue:   { evap:1.80, liquid:0.09 },
+
+  /* fraction of facility electricity recoverable as *useful* heat */
+  capture:{ evap:0.55, liquid:0.90 },
+  /* heat-pump COP lifting the return water to district-heating temperature */
+  cop:    { evap:2.8,  liquid:4.0  },
+  /* return-water temperature, °C — what the cooling loop hands the heat pump */
+  returnT:{ evap:32,   liquid:48   },
+
+  netLoss: 0.10,        // distribution loss in the district heating pipes
+
+  /* --- thermal store ----------------------------------------------------- */
+  cWater: 1.163,        // kWh per m3 per kelvin
+  storeDT: 45,          // usable temperature swing in the store, K
+  storeLossMonthly: 0.022,   // standing loss per month, large insulated store
+  storeRoundTrip: 0.90,      // charge/discharge losses
+
+  /* --- carbon & money ---------------------------------------------------- */
+  gasKgPerMWh: 215,     // condensing gas boiler, incl. upstream methane
+  gridKgPerMWh: 110,    // electricity used by the heat pumps
+  heatPriceEurMWh: 65,
+
+  /* --- town -------------------------------------------------------------- */
+  climates:{
+    cph:{ name:"Copenhagen", homeMWh:15.0, dhw:0.20,
+          hdd:[0.168,0.149,0.131,0.090,0.045,0.019,0.012,0.015,0.038,0.083,0.121,0.129] },
+    tor:{ name:"Toronto",    homeMWh:19.5, dhw:0.18,
+          hdd:[0.196,0.170,0.135,0.078,0.030,0.006,0.002,0.003,0.023,0.075,0.117,0.165] },
+    sin:{ name:"Singapore",  homeMWh:1.9,  dhw:1.00,
+          hdd:[0,0,0,0,0,0,0,0,0,0,0,0] }
+  }
+};
+
+const MONTHS = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
+const DAYS   = [31,28,31,30,31,30,31,31,30,31,30,31];
+const SEASON = ["deep winter","late winter","early spring","spring","late spring","early summer",
+                "high summer","late summer","early autumn","autumn","late autumn","winter"];
+
+/* ==========================================================================
+   2. STATE
+   ========================================================================== */
+const S = {
+  load:20, siting:"under", cooling:"liquid", heatExport:true,
+  res:300000, homes:12000, climate:"cph",
+  month:0, t:0, playing:false, speed:450, tableOpen:{}
+};
+
+/* ==========================================================================
+   3. THE SIMULATION
+      Runs a whole year, month by month, and returns every series the
+      dashboard needs. Pure function of the settings — no side effects.
+   ========================================================================== */
+function simulate(s){
+  const cl   = K.climates[s.climate];
+  const pue  = K.pue[s.siting][s.cooling];
+  const wue  = K.wue[s.cooling];
+  const cop  = K.cop[s.cooling];
+  const cap  = K.capture[s.cooling];
+
+  /* --- monthly demand profile: space heating (seasonal) + hot water (flat) --- */
+  const hddSum = cl.hdd.reduce((a,b)=>a+b,0) || 1;
+  const annualDemand = s.homes * cl.homeMWh / 1000;          // GWh/yr
+  const demand = MONTHS.map((_,m)=>{
+    const space = (1-cl.dhw) * (hddSum ? cl.hdd[m]/hddSum : 0);
+    const water = cl.dhw * (DAYS[m]/365);
+    return annualDemand * (space + water);
+  });
+
+  /* --- what the facility produces --------------------------------------- */
+  const facilityMW = s.load * pue;                            // total site draw
+  const storeCap   = s.res * K.cWater * K.storeDT / 1e6;      // GWh
+
+  let soc = 0;                                                // GWh in store
+  const out = { demand, direct:[], fromStore:[], unmet:[], avail:[], dumped:[],
+                soc:[], charged:[], hpPower:[] };
+
+  /* Two passes: the store starts the year at whatever it ends it with, so the
+     year is self-consistent (a store that fills in summer must be full by the
+     time winter arrives, not empty on 1 January). */
+  for(let pass=0; pass<2; pass++){
+    if(pass===1){ out.direct=[];out.fromStore=[];out.unmet=[];out.avail=[];
+                  out.dumped=[];out.soc=[];out.charged=[];out.hpPower=[]; }
+    for(let m=0;m<12;m++){
+      const hrs = DAYS[m]*24;
+      /* heat captured off the racks, then lifted by the heat pump.
+         MW x hours = MWh, so /1000 for GWh. */
+      const captured = facilityMW * cap * hrs / 1e3;              // GWh
+      const delivered = s.heatExport ? captured * (cop/(cop-1)) * (1-K.netLoss) : 0;
+      const hpElec    = s.heatExport ? delivered/(1-K.netLoss)/cop : 0;
+
+      const direct = Math.min(delivered, demand[m]);
+      let surplus  = delivered - direct;
+      let deficit  = demand[m] - direct;
+
+      /* Bank the surplus.  `soc` is energy *held* in the store; the round-trip
+         loss is charged once, on the way back out, so the constant means what
+         its name says. */
+      const room    = Math.max(0, storeCap - soc);
+      const charged = Math.min(surplus, room);
+      soc += charged;
+      const dumped = surplus - charged;
+
+      /* draw down the store to cover what is missing */
+      const fromStore = Math.min(deficit, soc * K.storeRoundTrip);
+      soc -= fromStore / K.storeRoundTrip;
+
+      /* standing loss */
+      soc *= (1 - K.storeLossMonthly);
+
+      if(pass===1){
+        out.avail.push(delivered);
+        out.direct.push(direct);
+        out.fromStore.push(fromStore);
+        out.unmet.push(Math.max(0, deficit - fromStore));
+        out.dumped.push(dumped);
+        out.charged.push(charged);
+        out.soc.push(soc);
+        out.hpPower.push(hpElec);
+      }
+    }
+  }
+
+  /* --- annual roll-ups --------------------------------------------------- */
+  const sum = a => a.reduce((x,y)=>x+y,0);
+  const heatUsed   = sum(out.direct) + sum(out.fromStore);      // GWh
+  const heatAvail  = sum(out.avail);
+  const itMWh      = s.load * 8760;                             // MWh/yr
+  const waterNow   = itMWh * 1000 * wue / 1e6;                  // million litres
+  const waterBase  = itMWh * 1000 * K.wue.evap / 1e6;           // evaporative baseline
+  const hpMWh      = sum(out.hpPower) * 1000;
+
+  const co2Saved = (heatUsed*1000*K.gasKgPerMWh - hpMWh*K.gridKgPerMWh)/1000; // tonnes
+
+  return Object.assign(out,{
+    pue, wue, cop, storeCap, facilityMW,
+    annualDemand: sum(demand),
+    heatUsed, heatAvail,
+    reusePct: heatAvail>0 ? heatUsed/heatAvail : 0,
+    coverPct: sum(demand)>0 ? heatUsed/sum(demand) : 0,
+    homesWarmed: Math.min(s.homes, cl.homeMWh>0 ? heatUsed*1000/cl.homeMWh : 0),
+    waterNow, waterBase, waterSaved: waterBase - waterNow,
+    co2Saved, revenue: heatUsed*1000*K.heatPriceEurMWh/1e6,
+    peakSoc: Math.max(...out.soc, 0)
+  });
+}
+
+/* ==========================================================================
+   4. FORMATTING
+   ========================================================================== */
+const nf = (v,d=0)=>v.toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d});
+/* Short form for tiles and labels.  Deliberately NOT "m" for millions — this
+   page is full of cubic metres and the two would collide. */
+function compact(v){
+  const a = Math.abs(v);
+  if(a >= 1e9) return nf(v/1e9, a<1e10?2:1)+"B";
+  if(a >= 1e6) return nf(v/1e6, a<1e7?1:0)+"M";
+  if(a >= 1e3) return nf(v/1e3, a<1e4?1:0)+"k";
+  return nf(v, (a>0 && a<10) ? 1 : 0);
+}
+/* Long form for the hero figure, where the word carries better than a suffix. */
+function spelled(v){
+  const a = Math.abs(v);
+  if(a >= 1e9) return [nf(v/1e9, a<1e10?2:1), "billion"];
+  if(a >= 1e6) return [nf(v/1e6, a<1e7?1:0), "million"];
+  if(a >= 1e3) return [nf(v/1e3, 0), "thousand"];
+  return [nf(v,0), ""];
+}
+
+/* ==========================================================================
+   5. CROSS-SECTION RENDERER
+   ========================================================================== */
+const cvs = document.getElementById("scene");
+const ctx = cvs.getContext("2d");
+let W=0,H=0, particles=[], flakes=[];
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+function resize(){
+  const r = cvs.parentElement.getBoundingClientRect();
+  const dpr = Math.min(devicePixelRatio||1, 2);
+  W = r.width; H = r.height;
+  cvs.width = W*dpr; cvs.height = H*dpr;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+}
+addEventListener("resize", ()=>{ resize(); });
+
+/* seasonal sky */
+function skyFor(m, dark){
+  const winter = [ [188,206,222],[150,178,201] ];
+  const summer = [ [166,208,232],[206,229,236] ];
+  const w = K.climates[S.climate].hdd[m] / Math.max(...K.climates[S.climate].hdd, 0.0001);
+  const mix = (a,b)=>a.map((c,i)=>Math.round(c + (b[i]-c)*(1-w)));
+  let top = mix(winter[0], summer[0]), bot = mix(winter[1], summer[1]);
+  if(dark){ top = top.map(c=>Math.round(c*0.20)); bot = bot.map(c=>Math.round(c*0.26)); }
+  return [`rgb(${top})`,`rgb(${bot})`];
+}
+
+function drawScene(sim){
+  if(!W) resize();
+  /* The toggle wins in both directions; the OS setting decides when unset. */
+  const theme = document.documentElement.dataset.theme;
+  const dark = theme === "dark"
+            || (theme !== "light" && matchMedia("(prefers-color-scheme:dark)").matches);
+  const m = S.month;
+  const GROUND = H*0.32;
+  const HALL_Y = S.siting==="under" ? H*0.50 : H*0.20;
+  const RES_Y  = H*0.775;
+
+  ctx.clearRect(0,0,W,H);
+
+  /* ---------- sky ---------- */
+  const sky = skyFor(m, dark);
+  let g = ctx.createLinearGradient(0,0,0,GROUND);
+  g.addColorStop(0,sky[0]); g.addColorStop(1,sky[1]);
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,GROUND);
+
+  /* sun / low winter sun */
+  const warmth = 1 - K.climates[S.climate].hdd[m]/Math.max(...K.climates[S.climate].hdd,0.0001);
+  const sx = W*0.86, sy = GROUND*(0.62 - warmth*0.36);
+  ctx.globalAlpha = dark? .22 : .48;
+  const sg = ctx.createRadialGradient(sx,sy,0,sx,sy,GROUND*0.75);
+  sg.addColorStop(0,"rgba(255,238,190,1)"); sg.addColorStop(1,"rgba(255,238,190,0)");
+  ctx.fillStyle=sg; ctx.beginPath(); ctx.arc(sx,sy,GROUND*0.75,0,7); ctx.fill();
+  ctx.globalAlpha=1;
+
+  /* ---------- the town ----------
+     A low town of houses with a few apartment blocks, not a skyline. Windows
+     light up left-to-right in proportion to how much of the month's heat
+     demand the network actually met. */
+  const heatMet = sim.demand[m] > 0
+      ? Math.min(1,(sim.direct[m]+sim.fromStore[m])/sim.demand[m]) : 1;
+  /* 0 house · 1 wide house · 2 block · 3 open ground (kept clear for plant) */
+  const PLOTS = [0,0,1,0,2,0,0,1,2,0,0,1,3,2,0];
+  const PLANT = PLOTS.indexOf(3);
+  const n = PLOTS.length, pad = W*0.035, span = (W - pad*2)/n;
+  const wallL = dark? "#2b3630":"#4a5a50", wallD = dark? "#212a25":"#3b4941";
+  const roofC = dark? "#1b2420":"#2d3a33";
+
+  for(let i=0;i<n;i++){
+    const kind = PLOTS[i];
+    if(kind===3) continue;
+    const jitter = ((i*53)%7)/7;
+    const bw = span*(kind===2 ? 0.58 : kind===1 ? 0.82 : 0.68);
+    const bh = GROUND*(kind===2 ? 0.26+jitter*0.13 : kind===1 ? 0.13+jitter*0.05 : 0.105+jitter*0.055);
+    const bx = pad + i*span + (span-bw)/2;
+    const by = GROUND - bh;
+    const lit = (i+0.5)/n <= heatMet;
+
+    ctx.fillStyle = i%2 ? wallL : wallD;
+    ctx.fillRect(bx, by, bw, bh);
+
+    let flueX = bx+bw*0.72, flueY = by;
+    if(kind===2){                       /* flat-roofed block */
+      ctx.fillStyle = roofC;
+      ctx.fillRect(bx-1, by-3, bw+2, 3);
+      flueY = by-3;
+    }else{                              /* pitched roof — a proper house */
+      const pitch = bw*0.46;
+      ctx.beginPath();
+      ctx.moveTo(bx-bw*0.11, by);
+      ctx.lineTo(bx+bw/2, by-pitch);
+      ctx.lineTo(bx+bw*1.11, by);
+      ctx.closePath(); ctx.fillStyle = roofC; ctx.fill();
+      /* chimney */
+      const cy = by-pitch*0.46;
+      ctx.fillRect(bx+bw*0.68, cy, bw*0.13, pitch*0.55);
+      flueX = bx+bw*0.745; flueY = cy;
+    }
+
+    /* windows — houses get two, blocks get a grid */
+    const cols = kind===2 ? 3 : 2;
+    const rows = kind===2 ? Math.max(2, Math.floor((bh-8)/12)) : (bh > GROUND*0.13 ? 2 : 1);
+    for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+      const ww = kind===2 ? bw/(cols*2.4) : bw*0.22, wh = kind===2 ? 5.5 : 7;
+      const step = (bw*0.72-ww)/Math.max(1,cols-1);
+      const wx = bx + bw*0.14 + c*step;
+      const wy = by + (kind===2?6:7) + r*(kind===2?12:14);
+      if(wy+wh > GROUND-3) continue;
+      ctx.fillStyle = lit ? ((i+r)%4===0 ? "#ffd79a" : "#ffbe5e") : (dark? "#39464a":"#66746e");
+      ctx.globalAlpha = lit ? 0.6 + 0.4*Math.abs(Math.sin(S.t/1100 + i*1.7 + r)) : .9;
+      ctx.fillRect(wx, wy, ww, wh);
+      ctx.globalAlpha = 1;
+    }
+
+    /* a boiler flue smoking means this street is still burning gas */
+    if(!lit && sim.unmet[m] > 0.0001){
+      ctx.strokeStyle = dark? "rgba(170,170,162,.38)":"rgba(96,102,96,.34)";
+      ctx.lineWidth=1.8; ctx.lineCap="round";
+      ctx.beginPath();
+      for(let k=0;k<3;k++){
+        const yy = flueY-4-k*7 + Math.sin(S.t/700+k+i)*2;
+        ctx.moveTo(flueX+Math.sin(S.t/600+k)*2.5, yy);
+        ctx.lineTo(flueX+Math.sin(S.t/600+k+1)*2.5, yy-5);
+      }
+      ctx.stroke();
+    }
+
+    /* a tree in the gap — this is meant to be a place worth heating */
+    if(kind!==2 && i%2===1){
+      const tx = bx + bw + span*0.10, th = GROUND*0.075 + (i%3)*3;
+      ctx.strokeStyle = dark? "#2e2519":"#4b3d28"; ctx.lineWidth=2;
+      ctx.beginPath(); ctx.moveTo(tx,GROUND); ctx.lineTo(tx,GROUND-th); ctx.stroke();
+      ctx.fillStyle = dark? "#1f3a29":"#3f7a51";
+      ctx.beginPath(); ctx.arc(tx, GROUND-th-4, 6.5, 0, 7); ctx.fill();
+    }
+  }
+
+  /* cooling towers, only when the design still uses them */
+  if(S.cooling==="evap"){
+    for(let i=0;i<2;i++){
+      const tx = W*0.10 + i*W*0.11, tw=W*0.052, th=GROUND*0.46;
+      ctx.fillStyle = dark? "#39413c":"#8b968c";
+      ctx.beginPath();
+      ctx.moveTo(tx,GROUND); ctx.lineTo(tx+tw*0.18,GROUND-th);
+      ctx.lineTo(tx+tw*0.82,GROUND-th); ctx.lineTo(tx+tw,GROUND); ctx.closePath(); ctx.fill();
+      /* plume — this is the water leaving for good */
+      for(let k=0;k<7;k++){
+        const p = ((S.t/22 + k*26) % 150)/150;
+        ctx.globalAlpha = (1-p)*0.42;
+        ctx.fillStyle = css("--water");
+        ctx.beginPath();
+        ctx.arc(tx+tw/2 + Math.sin(p*5+k)*11*p, GROUND-th-p*GROUND*0.55, 4+p*13, 0, 7);
+        ctx.fill();
+      }
+      ctx.globalAlpha=1;
+    }
+  }
+
+  /* ---------- ground & strata ---------- */
+  const strata = dark
+    ? ["#2a2a22","#232319","#1c1c14","#17170f"]
+    : ["#7a6a4f","#6a5b43","#584c38","#483f2f"];
+  for(let i=0;i<4;i++){
+    const y0 = GROUND + (H-GROUND)*(i/4), y1 = GROUND + (H-GROUND)*((i+1)/4);
+    ctx.fillStyle = strata[i]; ctx.fillRect(0,y0,W,y1-y0+1);
+  }
+  /* grass lip */
+  ctx.fillStyle = dark? "#1d3324":"#3f7d4e";
+  ctx.fillRect(0,GROUND-3,W,4);
+
+  /* ---------- the server hall ---------- */
+  const hw = W*0.40, hx = W*0.5 - hw/2, hh = H*0.135;
+  if(S.siting==="under"){
+    /* access shaft */
+    ctx.fillStyle = dark? "#141410":"#3d3527";
+    ctx.fillRect(W*0.5-9, GROUND, 18, HALL_Y-GROUND);
+  }
+  /* cavern */
+  ctx.fillStyle = dark? "#0d0f0d":"#241f18";
+  roundRect(hx-8, HALL_Y-8, hw+16, hh+16, 8); ctx.fill();
+  /* hall */
+  const hg = ctx.createLinearGradient(0,HALL_Y,0,HALL_Y+hh);
+  hg.addColorStop(0,"#1d2420"); hg.addColorStop(1,"#141a17");
+  ctx.fillStyle=hg; roundRect(hx,HALL_Y,hw,hh,5); ctx.fill();
+  /* racks */
+  const racks = 9;
+  for(let i=0;i<racks;i++){
+    const rx = hx + hw*0.055 + i*(hw*0.89/racks);
+    const rw = hw*0.89/racks*0.66;
+    ctx.fillStyle="#0b0f0d"; ctx.fillRect(rx, HALL_Y+hh*0.16, rw, hh*0.68);
+    for(let k=0;k<4;k++){
+      const on = Math.sin(S.t/240 + i*2.1 + k*1.7) > -0.35;
+      ctx.fillStyle = on ? css("--heat") : "rgba(235,104,52,.22)";
+      ctx.globalAlpha = on ? 0.55+0.45*Math.abs(Math.sin(S.t/300+i+k)) : 1;
+      ctx.fillRect(rx+2, HALL_Y+hh*0.24+k*hh*0.14, rw-4, 2.2);
+      ctx.globalAlpha=1;
+    }
+  }
+  /* warm glow */
+  const glow = ctx.createRadialGradient(W*0.5,HALL_Y+hh/2,0,W*0.5,HALL_Y+hh/2,hw*0.72);
+  glow.addColorStop(0,"rgba(235,104,52,.26)"); glow.addColorStop(1,"rgba(235,104,52,0)");
+  ctx.fillStyle=glow; ctx.fillRect(hx-hw*0.4,HALL_Y-hh,hw*1.8,hh*3.2);
+
+  ctx.fillStyle = "rgba(233,240,233,.72)"; ctx.font="600 10px system-ui,sans-serif";
+  ctx.textAlign="center";
+  ctx.fillText(`${S.load} MW SERVER HALL`, W*0.5, HALL_Y+hh+16);
+
+  /* ---------- pipes ---------- */
+  const pipeUpX = W*0.5 - hw*0.34, pipeDnX = W*0.5 + hw*0.34;
+  const MAIN_Y  = GROUND + Math.max(16,(H-GROUND)*0.075);
+  const mainL = W*0.06, mainR = W*0.94;
+  const pipeInk = dark? "rgba(226,236,228,.20)":"rgba(255,252,246,.30)";
+  const stroke=(x0,y0,x1,y1,w)=>{
+    ctx.strokeStyle=pipeInk; ctx.lineWidth=w; ctx.lineCap="round";
+    ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x1,y1); ctx.stroke();
+  };
+  if(S.heatExport){
+    /* riser out of the hall, the buried distribution main, and the service
+       connections up into the street */
+    stroke(pipeUpX, HALL_Y, pipeUpX, MAIN_Y, 7);
+    stroke(mainL, MAIN_Y, mainR, MAIN_Y, 7);
+    for(let i=0;i<7;i++){
+      const x = mainL + (mainR-mainL)*(i+0.5)/7;
+      stroke(x, MAIN_Y, x, GROUND-1, 3.5);
+    }
+    stroke(pipeDnX, HALL_Y+hh, pipeDnX, RES_Y, 7);
+  }
+
+  /* ---------- the reservoir ---------- */
+  const rw = W*0.46, rx = W*0.5-rw/2, rh = H*0.145;
+  if(S.res > 0 && S.heatExport){
+    ctx.fillStyle = dark? "#0e100d":"#1e1a13";
+    roundRect(rx-6, RES_Y-6, rw+12, rh+12, 26); ctx.fill();
+
+    const frac = sim.storeCap>0 ? Math.max(0,Math.min(1, sim.soc[m]/sim.storeCap)) : 0;
+    ctx.save();
+    roundRect(rx,RES_Y,rw,rh,20); ctx.clip();
+
+    /* The store is ALWAYS full of water — what changes is its temperature.
+       Cold water fills the whole cavern; the charged (hot) layer sits on top,
+       the way a real stratified store behaves. */
+    ctx.fillStyle = dark? "#12312a":"#0f4c3c";
+    ctx.fillRect(rx,RES_Y,rw,rh);
+
+    /* Hot water floats, so the charged layer sits on TOP and the thermocline
+       sinks as the store discharges. */
+    const fy = RES_Y + rh*frac;
+    const wave = x => fy + Math.sin(x/26 + S.t/520)*2.2;
+    if(frac > 0.004){
+      const wg = ctx.createLinearGradient(0,RES_Y,0,fy);
+      wg.addColorStop(0, css("--heat"));
+      wg.addColorStop(1, css("--store"));
+      ctx.fillStyle=wg;
+      ctx.beginPath();
+      ctx.moveTo(rx, RES_Y); ctx.lineTo(rx+rw, RES_Y); ctx.lineTo(rx+rw, wave(rw));
+      for(let x=rw;x>=0;x-=8) ctx.lineTo(rx+x, wave(x));
+      ctx.closePath(); ctx.fill();
+      /* the thermocline — the boundary between the hot and cold layers */
+      ctx.strokeStyle="rgba(255,255,255,.30)"; ctx.lineWidth=1.2;
+      ctx.beginPath();
+      for(let x=0;x<=rw;x+=8) x===0 ? ctx.moveTo(rx+x,wave(x)) : ctx.lineTo(rx+x,wave(x));
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    /* Label above the store: below it would run into the scene key. */
+    ctx.fillStyle="rgba(233,240,233,.72)"; ctx.font="600 10px system-ui,sans-serif";
+    ctx.fillText(`THERMAL RESERVOIR · ${compact(S.res)} m³ · ${Math.round(frac*100)}%`, W*0.5, RES_Y-12);
+  }
+
+  /* ---------- flowing heat ---------- */
+  if(S.heatExport && !reduceMotion){
+    const norm = Math.max(sim.avail[m], 1e-9);
+    const dRate  = Math.min(1, sim.direct[m]/norm);        // straight from the racks
+    const sRate  = Math.min(1, sim.fromStore[m]/norm);     // drawn back out of the store
+    const chRate = Math.min(1, sim.charged[m]/norm);       // banked for later
+
+    const heatC = css("--heat"), storeC = css("--store");
+    const route = (rate, color, off)=>{
+      if(rate <= 0.002) return;
+      flowSeg(pipeUpX, HALL_Y, pipeUpX, MAIN_Y, rate, color, off);
+      flowSeg(pipeUpX, MAIN_Y, mainL,   MAIN_Y, rate, color, off);
+      flowSeg(pipeUpX, MAIN_Y, mainR,   MAIN_Y, rate, color, off+40);
+      for(let i=0;i<7;i++){
+        const x = mainL + (mainR-mainL)*(i+0.5)/7;
+        flowSeg(x, MAIN_Y, x, GROUND-1, rate*0.55, color, off + i*22);
+      }
+    };
+    route(dRate, heatC, 0);
+    route(sRate, storeC, 80);
+
+    if(S.res>0){
+      if(chRate > 0.002) flowSeg(pipeDnX, HALL_Y+hh, pipeDnX, RES_Y, chRate, heatC, 0);
+      if(sRate  > 0.002) flowSeg(pipeDnX, RES_Y, pipeDnX, HALL_Y+hh, sRate, storeC, 20);
+    }
+  }
+
+  /* ---------- vented heat, when there is nowhere for it to go ----------
+     With no heat network, everything is rejected; with one, only the surplus
+     the town and the store could not take. Either way it goes out of a dry
+     cooler at the surface, and that is the waste this whole design exists to
+     stop. */
+  const ventRate = !S.heatExport ? 1
+    : Math.min(1, sim.dumped[m]/Math.max(sim.avail[m],1e-9));
+  if(ventRate > 0.002){
+    const dw = Math.min(W*0.072, span*0.92), dh = GROUND*0.13;
+    const dx = pad + PLANT*span + (span-dw)/2;   /* the plot kept clear for plant */
+    ctx.fillStyle = dark? "#333b35":"#7d8a80";
+    ctx.fillRect(dx, GROUND-dh, dw, dh);
+    ctx.fillStyle = dark? "#20261f":"#5f6b62";
+    for(let i=0;i<4;i++) ctx.fillRect(dx+3, GROUND-dh+4+i*(dh-6)/4, dw-6, 2);
+
+    if(!reduceMotion){
+      ctx.strokeStyle = css("--gap"); ctx.lineWidth=2;
+      for(let k=0;k<5;k++){
+        const p = ((S.t/16 + k*32)%160)/160;
+        ctx.globalAlpha = (1-p)*(0.18 + ventRate*0.42);
+        ctx.beginPath();
+        ctx.arc(dx+dw/2, GROUND-dh - p*GROUND*0.62, 3+p*18, 0, 7); ctx.stroke();
+      }
+      ctx.globalAlpha=1;
+    }
+    ctx.fillStyle = "rgba(240,244,238,.75)";
+    ctx.font="600 9px system-ui,sans-serif"; ctx.textAlign="center";
+    ctx.fillText(`VENTING ${Math.round(ventRate*100)}%`, dx+dw/2, GROUND+12);
+    ctx.textAlign="left";
+  }
+
+  /* ---------- snow in the coldest months ---------- */
+  if(!reduceMotion){
+    const cold = K.climates[S.climate].hdd[m]/Math.max(...K.climates[S.climate].hdd,0.0001);
+    if(cold > 0.62){
+      if(flakes.length < 60) flakes.push({x:Math.random()*W, y:-5, s:0.4+Math.random()*0.9, d:Math.random()*6});
+      ctx.fillStyle = "rgba(255,255,255,.68)";
+      flakes.forEach(f=>{
+        f.y += f.s*0.7; f.x += Math.sin(S.t/900+f.d)*0.35;
+        if(f.y > GROUND){ f.y=-4; f.x=Math.random()*W; }
+        ctx.beginPath(); ctx.arc(f.x,f.y,f.s*1.5,0,7); ctx.fill();
+      });
+    } else flakes.length = 0;
+  }
+
+  ctx.textAlign="left";
+}
+
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);     ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+/* Particles travelling from (x0,y0) to (x1,y1). `rate` (0..1) sets how many are
+   in flight, so a pipe doing little work looks like it is doing little work. */
+function flowSeg(x0,y0,x1,y1,rate,color,off=0){
+  const count = Math.max(1, Math.round(rate*6));
+  for(let i=0;i<count;i++){
+    const p = ((S.t/9 + off + i*(160/count)) % 160)/160;
+    ctx.globalAlpha = Math.sin(p*Math.PI)*0.92;
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(x0+(x1-x0)*p, y0+(y1-y0)*p, 3, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha=1;
+}
+
+/* ==========================================================================
+   6. CHARTS  (inline SVG)
+   ========================================================================== */
+const SVGNS="http://www.w3.org/2000/svg";
+function el(n,a){ const e=document.createElementNS(SVGNS,n); for(const k in a) e.setAttribute(k,a[k]); return e; }
+function niceMax(v){
+  if(v<=0) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  return Math.ceil(v/p*2)/2*p;
+}
+
+/* --- chart 1: stacked area, heat supply by source ----------------------- */
+function chart1(sim){
+  const svg=document.getElementById("c1"); svg.textContent="";
+  const w=560,h=226, L=42,R=14,T=12,B=26;
+  const pw=w-L-R, ph=h-T-B;
+  const max = niceMax(Math.max(...sim.demand, ...sim.avail, 0.001));
+  const X = i => L + (pw/11)*i;
+  const Y = v => T + ph - (v/max)*ph;
+
+  /* grid */
+  for(let i=0;i<=4;i++){
+    const v = max*i/4, y=Y(v);
+    svg.appendChild(el("line",{x1:L,x2:L+pw,y1:y,y2:y,stroke:"var(--grid)","stroke-width":1}));
+    const t=el("text",{x:L-8,y:y+3.5,"text-anchor":"end",fill:"var(--muted)","font-size":10,
+                       "font-variant-numeric":"tabular-nums"});
+    t.textContent = nf(v, max<4?1:0); svg.appendChild(t);
+  }
+
+  /* stacked bands: direct + fromStore + unmet.  A 2px surface gap separates
+     each band, per the mark spec — no strokes. */
+  const bands=[
+    {k:"direct",    c:"var(--heat)"},
+    {k:"fromStore", c:"var(--store)"},
+    {k:"unmet",     c:"var(--gap)"}
+  ];
+  let base = new Array(12).fill(0);
+  bands.forEach((b,bi)=>{
+    const top = base.map((v,i)=> v + sim[b.k][i]);
+    let d = `M ${X(0)} ${Y(base[0])}`;
+    for(let i=0;i<12;i++) d += ` L ${X(i)} ${Y(base[i])}`;
+    for(let i=11;i>=0;i--) d += ` L ${X(i)} ${Y(top[i]) + (bi<2?1:0)}`;
+    d+=" Z";
+    /* reverse: draw upper edge first for a clean gap */
+    let d2 = `M ${X(0)} ${Y(top[0])+(bi<2?1:0)}`;
+    for(let i=1;i<12;i++) d2 += ` L ${X(i)} ${Y(top[i])+(bi<2?1:0)}`;
+    for(let i=11;i>=0;i--) d2 += ` L ${X(i)} ${Y(base[i])-(bi>0?1:0)}`;
+    d2+=" Z";
+    svg.appendChild(el("path",{d:d2, fill:b.c, "fill-opacity":0.9}));
+    base = top;
+  });
+
+  /* the heat the data centre actually has available — an ink reference line */
+  let dl=`M ${X(0)} ${Y(sim.avail[0])}`;
+  for(let i=1;i<12;i++) dl += ` L ${X(i)} ${Y(sim.avail[i])}`;
+  svg.appendChild(el("path",{d:dl,fill:"none",stroke:"var(--ink)","stroke-width":2,
+                             "stroke-linejoin":"round","stroke-linecap":"round"}));
+
+  /* x axis */
+  svg.appendChild(el("line",{x1:L,x2:L+pw,y1:T+ph,y2:T+ph,stroke:"var(--axis)","stroke-width":1}));
+  MONTHS.forEach((mo,i)=>{
+    if(i%2 && w<600) {}
+    const t=el("text",{x:X(i),y:T+ph+15,"text-anchor":"middle",fill:"var(--muted)","font-size":9.5});
+    t.textContent=mo[0]+mo.slice(1,3).toLowerCase(); svg.appendChild(t);
+  });
+
+  /* current month marker */
+  svg.appendChild(el("line",{x1:X(S.month),x2:X(S.month),y1:T,y2:T+ph,
+    stroke:"var(--ink)","stroke-width":1,"stroke-opacity":.28}));
+
+  hover(svg,"c1w","c1t",X,L,pw,i=>({
+    title:MONTHS[i],
+    rows:[
+      ["var(--heat)","Direct",           nf(sim.direct[i],2)+" GWh"],
+      ["var(--store)","From reservoir",  nf(sim.fromStore[i],2)+" GWh"],
+      ["var(--gap)","Unmet",             nf(sim.unmet[i],2)+" GWh"],
+      ["var(--ink)","Available",         nf(sim.avail[i],2)+" GWh"]
+    ]}));
+
+  table("c1tbl", ["Month","Direct","Reservoir","Unmet","Available"],
+    MONTHS.map((mo,i)=>[mo, nf(sim.direct[i],2), nf(sim.fromStore[i],2),
+                        nf(sim.unmet[i],2), nf(sim.avail[i],2)]), "GWh");
+}
+
+/* --- chart 2: reservoir state of charge --------------------------------- */
+function chart2(sim){
+  const svg=document.getElementById("c2"); svg.textContent="";
+  const w=380,h=226, L=40,R=16,T=12,B=26;
+  const pw=w-L-R, ph=h-T-B;
+  const max = niceMax(Math.max(sim.storeCap, ...sim.soc, 0.001));
+  const X=i=>L+(pw/11)*i, Y=v=>T+ph-(v/max)*ph;
+
+  for(let i=0;i<=4;i++){
+    const v=max*i/4,y=Y(v);
+    svg.appendChild(el("line",{x1:L,x2:L+pw,y1:y,y2:y,stroke:"var(--grid)","stroke-width":1}));
+    const t=el("text",{x:L-8,y:y+3.5,"text-anchor":"end",fill:"var(--muted)","font-size":10,
+                       "font-variant-numeric":"tabular-nums"});
+    t.textContent=nf(v,max<4?1:0); svg.appendChild(t);
+  }
+
+  /* capacity ceiling — a reference line, in ink not a series colour */
+  if(sim.storeCap>0 && sim.storeCap<=max){
+    svg.appendChild(el("line",{x1:L,x2:L+pw,y1:Y(sim.storeCap),y2:Y(sim.storeCap),
+      stroke:"var(--ink)","stroke-width":1,"stroke-opacity":.35}));
+    const c=el("text",{x:L+pw,y:Y(sim.storeCap)-5,"text-anchor":"end",fill:"var(--muted)","font-size":9.5});
+    c.textContent="capacity"; svg.appendChild(c);
+  }
+
+  let d=`M ${X(0)} ${Y(sim.soc[0])}`, a=`M ${X(0)} ${T+ph}`;
+  for(let i=0;i<12;i++){ d+=` L ${X(i)} ${Y(sim.soc[i])}`; a+=` L ${X(i)} ${Y(sim.soc[i])}`; }
+  a+=` L ${X(11)} ${T+ph} Z`;
+  svg.appendChild(el("path",{d:a,fill:"var(--store)","fill-opacity":.10}));
+  svg.appendChild(el("path",{d,fill:"none",stroke:"var(--store)","stroke-width":2,
+                             "stroke-linejoin":"round","stroke-linecap":"round"}));
+
+  /* label the peak only — never a number on every point */
+  const pk = sim.soc.indexOf(Math.max(...sim.soc));
+  if(sim.soc[pk] > 0.001){
+    svg.appendChild(el("circle",{cx:X(pk),cy:Y(sim.soc[pk]),r:4.5,fill:"var(--store)",
+      stroke:"var(--surface)","stroke-width":2}));
+    const t=el("text",{x:X(pk),y:Y(sim.soc[pk])-11,"text-anchor":pk>8?"end":"middle",
+      fill:"var(--ink)","font-size":10.5,"font-weight":650});
+    t.textContent=nf(sim.soc[pk],1)+" GWh"; svg.appendChild(t);
+  }
+
+  svg.appendChild(el("line",{x1:L,x2:L+pw,y1:T+ph,y2:T+ph,stroke:"var(--axis)","stroke-width":1}));
+  MONTHS.forEach((mo,i)=>{
+    if(i%2) return;
+    const t=el("text",{x:X(i),y:T+ph+15,"text-anchor":"middle",fill:"var(--muted)","font-size":9.5});
+    t.textContent=mo[0]+mo.slice(1,3).toLowerCase(); svg.appendChild(t);
+  });
+  svg.appendChild(el("line",{x1:X(S.month),x2:X(S.month),y1:T,y2:T+ph,
+    stroke:"var(--ink)","stroke-width":1,"stroke-opacity":.28}));
+
+  hover(svg,"c2w","c2t",X,L,pw,i=>({
+    title:MONTHS[i],
+    rows:[
+      ["var(--store)","In store", nf(sim.soc[i],2)+" GWh"],
+      ["var(--heat)","Banked",    nf(sim.charged[i],2)+" GWh"],
+      ["var(--store)","Drawn",    nf(sim.fromStore[i],2)+" GWh"]
+    ]}));
+
+  table("c2tbl",["Month","In store","Banked","Drawn"],
+    MONTHS.map((mo,i)=>[mo,nf(sim.soc[i],2),nf(sim.charged[i],2),nf(sim.fromStore[i],2)]),"GWh");
+}
+
+/* --- chart 3: water, baseline vs this design ---------------------------- */
+function chart3(sim){
+  const svg=document.getElementById("c3"); svg.textContent="";
+  const w=380,h=226,L=16,R=16,T=26,B=30;
+  const pw=w-L-R, ph=h-T-B;
+  const max = niceMax(Math.max(sim.waterBase, sim.waterNow, 0.001));
+  const rows=[
+    {k:"Conventional\nevaporative", v:sim.waterBase, dim:true},
+    {k:"This design",              v:sim.waterNow,  dim:false}
+  ];
+  const bw = 24, gap = ph/rows.length;
+
+  rows.forEach((r,i)=>{
+    const y = T + gap*i + gap/2 - bw/2;
+    const len = Math.max(2,(r.v/max)*pw*0.72);
+    /* track */
+    svg.appendChild(el("rect",{x:L,y,width:pw*0.72,height:bw,rx:4,fill:"var(--grid)","fill-opacity":.5}));
+    svg.appendChild(el("rect",{x:L,y,width:len,height:bw,rx:4,
+      fill:"var(--water)","fill-opacity": r.dim?0.34:1}));
+    /* the label is the relief channel for the light-mode contrast warn */
+    const lab=el("text",{x:L+len+9,y:y+bw/2+4.5,fill:"var(--ink)","font-size":13,"font-weight":650});
+    lab.textContent = compact(r.v*1e6)+" L";
+    svg.appendChild(lab);
+    const sub=el("text",{x:L,y:y-7,fill:"var(--ink-2)","font-size":11});
+    sub.textContent = r.k.replace("\n"," "); svg.appendChild(sub);
+  });
+
+  const cap=el("text",{x:L,y:h-8,fill:"var(--muted)","font-size":10.5});
+  cap.textContent = sim.waterSaved>0
+    ? `${compact(sim.waterSaved*1e6)} litres saved — about ${nf(sim.waterSaved*1e6/(2.5*365*1000),0)} people's tap water.`
+    : "No saving — this design still evaporates its coolant.";
+  svg.appendChild(cap);
+}
+
+/* --- shared: crosshair + tooltip ---------------------------------------- */
+function hover(svg, wrapId, ttId, X, L, pw, fmt){
+  const wrap=document.getElementById(wrapId), tt=document.getElementById(ttId);
+  const move=e=>{
+    const r=svg.getBoundingClientRect();
+    const vx=(e.clientX-r.left)/r.width*svg.viewBox.baseVal.width;
+    let i=Math.round((vx-L)/(pw/11));
+    i=Math.max(0,Math.min(11,i));
+    const d=fmt(i);
+    tt.innerHTML=`<div class="h">${d.title}</div>`+d.rows.map(
+      ([c,l,v])=>`<div class="r"><span class="l"><i style="background:${c}"></i>${l}</span><b>${v}</b></div>`
+    ).join("");
+    const px=(X(i)/svg.viewBox.baseVal.width)*r.width + (r.left-wrap.getBoundingClientRect().left);
+    tt.style.left=px+"px";
+    tt.style.top=(e.clientY-wrap.getBoundingClientRect().top-14)+"px";
+    tt.classList.add("on");
+  };
+  wrap.onpointermove=move;
+  wrap.onpointerleave=()=>tt.classList.remove("on");
+}
+
+/* --- shared: table view (the accessible twin of every chart) ------------- */
+function table(id, head, rows, unit){
+  const box=document.getElementById(id);
+  box.innerHTML = `<table class="data"><thead><tr>${
+    head.map((h,i)=>`<th>${h}${i?` <span style="text-transform:none">(${unit})</span>`:""}</th>`).join("")
+  }</tr></thead><tbody>${
+    rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")
+  }</tbody></table>`;
+}
+
+/* ==========================================================================
+   7. RENDER — push the model into the DOM
+   ========================================================================== */
+let SIM = simulate(S);
+
+function render(full){
+  SIM = simulate(S);
+  const m = S.month, cl = K.climates[S.climate];
+
+  /* clock */
+  document.getElementById("moLabel").textContent = MONTHS[m];
+  document.getElementById("seasonLabel").textContent =
+    S.climate==="sin" ? "tropical, year round" : SEASON[m];
+
+  /* control read-backs */
+  document.getElementById("loadV").textContent = S.load+" MW";
+  document.getElementById("resV").textContent  = S.res===0 ? "none" : nf(S.res)+" m³";
+  document.getElementById("homesV").textContent= nf(S.homes);
+  document.getElementById("loadHint").textContent =
+    `Site draws ${nf(SIM.facilityMW,1)} MW all in — enough heat for a town of ${
+      compact(Math.round(SIM.heatAvail*1000/cl.homeMWh))} homes.`;
+  document.getElementById("resHint").textContent = S.res===0
+    ? "With no store, every surplus joule in summer is vented."
+    : `Holds ${nf(SIM.storeCap,1)} GWh — ${nf(SIM.storeCap/Math.max(SIM.annualDemand,1e-9)*100,0)}% of the town's yearly heat.`;
+  document.getElementById("vpTag").textContent =
+    `${S.siting==="under"?"Underground":"Surface"} · ${S.cooling==="liquid"?"closed loop":"evaporative"}${S.heatExport?" · exporting":""}`;
+
+  /* the scene key only lists what is actually on screen */
+  const keys=[];
+  if(S.heatExport){
+    keys.push(["var(--heat)","heat to town"]);
+    if(S.res>0) keys.push(["var(--store)","from the reservoir"]);
+  }
+  if(S.cooling==="evap") keys.push(["var(--water)","water evaporated"]);
+  const ventPct = !S.heatExport ? 1
+    : (SIM.avail[m]>0 ? SIM.dumped[m]/SIM.avail[m] : 0);
+  if(ventPct > 0.002) keys.push(["var(--gap)","vented heat"]);
+  document.getElementById("vpKey").innerHTML =
+    keys.map(([c,l])=>`<span><i style="background:${c}"></i>${l}</span>`).join("");
+
+  /* hero + tiles */
+  const [hv,hu] = spelled(SIM.waterSaved*1e6);
+  document.getElementById("heroV").textContent = hv;
+  document.getElementById("heroU").textContent = (hu?hu+" ":"")+"litres of freshwater";
+  document.getElementById("heroN").textContent = SIM.waterSaved>0
+    ? `Sealed loops mean the coolant is used again, not boiled away. The baseline evaporates ${compact(SIM.waterBase*1e6)} litres a year.`
+    : `Evaporative towers boil off ${compact(SIM.waterNow*1e6)} litres a year. Switch to a closed loop to save it.`;
+
+  document.getElementById("tHomes").textContent = compact(Math.round(SIM.homesWarmed));
+  document.getElementById("mHomes").style.width = (SIM.coverPct*100).toFixed(1)+"%";
+  document.getElementById("tReuse").textContent = nf(SIM.reusePct*100,0)+"%";
+  document.getElementById("mReuse").style.width = (SIM.reusePct*100)+"%";
+  const frac = SIM.storeCap>0 ? SIM.soc[m]/SIM.storeCap : 0;
+  document.getElementById("tRes").textContent = SIM.storeCap>0 ? nf(frac*100,0)+"%" : "—";
+  document.getElementById("tResSub").textContent = SIM.storeCap>0 ? `· ${nf(SIM.soc[m],1)} / ${nf(SIM.storeCap,1)} GWh` : "";
+  document.getElementById("mRes").style.width = (frac*100)+"%";
+  document.getElementById("tCo2").innerHTML = compact(SIM.co2Saved)+" <small>t/yr</small>";
+  document.getElementById("tRev").innerHTML =
+    "€"+compact(SIM.revenue*1e6)+" <small>/yr at €"+K.heatPriceEurMWh+"/MWh</small>";
+  document.getElementById("tEff").innerHTML =
+    `${nf(SIM.pue,2)} <small>PUE</small> &nbsp;·&nbsp; ${nf(SIM.wue,2)} <small>L/kWh</small>`;
+
+  /* the verdict box — honest about what the settings actually achieve */
+  const v = document.getElementById("verdictTxt");
+  const dumpPct = SIM.heatAvail>0 ? (SIM.heatAvail-SIM.heatUsed)/SIM.heatAvail : 0;
+  if(!S.heatExport){
+    v.innerHTML = `<b>No heat network.</b> Every joule the servers make is thrown at the sky. The town keeps burning gas.`;
+  } else if(S.climate==="sin"){
+    v.innerHTML = `<b>Wrong climate.</b> Singapore needs almost no space heating, so ${nf(dumpPct*100,0)}% of the heat has nowhere to go. Heat reuse only pays where winters are cold.`;
+  } else if(dumpPct > 0.5){
+    v.innerHTML = `<b>Oversized for this town.</b> ${nf(dumpPct*100,0)}% of the heat is still vented. Connect more homes, or shrink the hall.`;
+  } else if(SIM.coverPct >= 0.98){
+    v.innerHTML = `<b>Fully covered.</b> The town's heating is met from waste heat all year — no boilers, ${compact(SIM.waterSaved*1e6)} litres of water saved.`;
+  } else if(S.res===0){
+    v.innerHTML = `<b>No seasonal store.</b> Summer heat is vented while winter still needs boilers. Add a reservoir to move heat across the year.`;
+  } else {
+    v.innerHTML = `<b>Working.</b> ${nf(SIM.coverPct*100,0)}% of the town's heat comes from the servers; the reservoir carries ${nf(SIM.fromStore.reduce((a,b)=>a+b,0)/Math.max(SIM.heatUsed,1e-9)*100,0)}% of it across from summer.`;
+  }
+
+  if(full){ chart1(SIM); chart2(SIM); chart3(SIM); }
+  else {
+    /* only the month marker moves during playback — cheap redraw */
+    chart1(SIM); chart2(SIM);
+  }
+}
+
+/* ==========================================================================
+   8. WIRING
+   ========================================================================== */
+function seg(id, key){
+  const root=document.getElementById(id);
+  root.addEventListener("click", e=>{
+    const b=e.target.closest("button[data-v]"); if(!b) return;
+    S[key]=b.dataset.v;
+    [...root.querySelectorAll("button")].forEach(x=>x.setAttribute("aria-pressed", x===b));
+    render(true);
+  });
+}
+seg("siting","siting"); seg("cooling","cooling"); seg("climate","climate");
+
+const bind=(id,key,cast=Number)=>{
+  const inp=document.getElementById(id);
+  inp.addEventListener("input",()=>{ S[key]=cast(inp.value); render(true); });
+};
+bind("load","load"); bind("res","res"); bind("homes","homes");
+
+const sw=document.getElementById("exportSw");
+const toggle=()=>{ S.heatExport=!S.heatExport; sw.setAttribute("aria-checked",S.heatExport); render(true); };
+sw.addEventListener("click",toggle);
+sw.addEventListener("keydown",e=>{ if(e.key===" "||e.key==="Enter"){e.preventDefault();toggle();} });
+
+document.querySelectorAll(".speeds button").forEach(b=>{
+  b.addEventListener("click",()=>{
+    S.speed=+b.dataset.speed;
+    document.querySelectorAll(".speeds button").forEach(x=>x.setAttribute("aria-pressed",x===b));
+  });
+});
+
+const playBtn=document.getElementById("playBtn"), playTxt=document.getElementById("playTxt");
+playBtn.addEventListener("click",()=>{
+  S.playing=!S.playing;
+  playTxt.textContent = S.playing ? "Pause" : "Run year";
+  playBtn.querySelector(".ico").innerHTML = S.playing
+    ? '<rect x="2" y="1" width="3" height="10"/><rect x="7" y="1" width="3" height="10"/>'
+    : '<path d="M2 1l9 5-9 5z"/>';
+});
+document.getElementById("resetBtn").addEventListener("click",()=>{
+  Object.assign(S,{load:20,siting:"under",cooling:"liquid",heatExport:true,
+                   res:300000,homes:12000,climate:"cph",month:0});
+  document.getElementById("load").value=20;
+  document.getElementById("res").value=300000;
+  document.getElementById("homes").value=12000;
+  sw.setAttribute("aria-checked",true);
+  [["siting","under"],["cooling","liquid"],["climate","cph"]].forEach(([id,val])=>{
+    document.querySelectorAll(`#${id} button`).forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===val));
+  });
+  render(true);
+});
+
+document.querySelectorAll("[data-table]").forEach(b=>{
+  b.addEventListener("click",()=>{
+    const id=b.dataset.table;
+    const tbl=document.getElementById(id+"tbl"), plot=document.getElementById(id+"w");
+    const open = tbl.hidden;
+    tbl.hidden=!open; plot.hidden=open;
+    b.textContent = open ? "Chart" : "Table";
+  });
+});
+
+document.getElementById("themeBtn").addEventListener("click",()=>{
+  const cur=document.documentElement.dataset.theme;
+  const sysDark=matchMedia("(prefers-color-scheme:dark)").matches;
+  document.documentElement.dataset.theme = cur==="dark" ? "light" : cur==="light" ? "dark" : (sysDark?"light":"dark");
+  render(true);
+});
+
+/* --- the model panel is generated from K, so it can never drift ---------- */
+function fillModel(){
+  const pc = v => Math.round(v*100)+"%";
+  const rows=[
+    ["PUE — underground, liquid-cooled", K.pue.under.liquid, "Stable ~10 °C rock plus direct liquid cooling removes chillers for most of the year."],
+    ["PUE — surface, evaporative", K.pue.surface.evap, "Industry-typical for an older air-cooled hall."],
+    ["WUE — evaporative towers", K.wue.evap+" L/kWh", "Water boiled off to reject heat. The number the headline saving is measured against."],
+    ["WUE — closed loop", K.wue.liquid+" L/kWh", "A sealed loop only tops up for leaks and maintenance."],
+    ["Heat recovered — liquid", pc(K.capture.liquid), "Direct-to-chip loops return water near "+K.returnT.liquid+" °C, hot enough to be worth lifting."],
+    ["Heat recovered — air", pc(K.capture.evap), "Air-cooled halls return ~"+K.returnT.evap+" °C; much of it escapes the towers first."],
+    ["Heat-pump COP", K.cop.liquid+" / "+K.cop.evap, "Lifting the return water to district-heating temperature. Warmer in = better COP."],
+    ["Network loss", pc(K.netLoss), "Heat lost in the buried pipes between the site and the town."],
+    ["Water heat capacity", K.cWater+" kWh/m³·K", "The physics constant behind every reservoir figure."],
+    ["Store temperature swing", K.storeDT+" K", "Usable difference between a charged and a spent store."],
+    ["Store standing loss", (K.storeLossMonthly*100).toFixed(1)+"% / month", "A large insulated pit store; small stores leak proportionally faster."],
+    ["Store round-trip", pc(K.storeRoundTrip), "Losses putting heat in and taking it back out."],
+    ["Gas boiler emissions", K.gasKgPerMWh+" kg CO₂/MWh", "What the displaced heat would otherwise have cost."],
+    ["Grid electricity", K.gridKgPerMWh+" kg CO₂/MWh", "Charged against the heat pumps, so the CO₂ figure is net, not gross."],
+    ["Home heat demand", Object.values(K.climates).map(c=>c.homeMWh).join(" / ")+" MWh/yr", "Copenhagen / Toronto / Singapore."]
+  ];
+  document.getElementById("constTbl").innerHTML = rows.map(([k,v,s])=>
+    `<tr><td>${k}<span class="src">${s}</span></td><td>${v}</td></tr>`).join("");
+
+  const caveats=[
+    "Time steps are monthly. Real networks are sized on the coldest hour of the year, not the coldest month — a monthly model flatters peak coverage.",
+    "The town is assumed to already have district heating pipes in the street. Retrofitting them is often the single largest cost of a scheme like this, and it is not modelled here.",
+    "Heat is priced and counted, but capital cost is not. Shafts, caverns, aquifer wells and pit stores are expensive, and the payback is where these projects usually live or die.",
+    "The reservoir is treated as one well-mixed body of water at a fixed temperature swing. Real stores stratify, and their efficiency improves over the first few years of cycling.",
+    "Building underground is modelled only as a modest PUE gain from stable ground temperature. Ventilation, humidity, fire strategy and access costs are real and are omitted.",
+    "The year is run twice so the store starts January holding what it held the previous December. A real store also carries heat between years.",
+    "Water saving counts on-site cooling water only. It ignores the water used to generate the electricity the site consumes, which for a grid with thermal plant can be larger."
+  ];
+  document.getElementById("caveatList").innerHTML = caveats.map(c=>`<li>${c}</li>`).join("");
+}
+fillModel();
+
+/* ==========================================================================
+   9. LOOP
+   ========================================================================== */
+let last=0, acc=0;
+function frame(ts){
+  if(!last) last=ts;
+  const dt=ts-last; last=ts; S.t+=dt;
+  if(S.playing){
+    acc+=dt;
+    if(acc>=S.speed){ acc=0; S.month=(S.month+1)%12; render(false); }
+  }
+  drawScene(SIM);
+  requestAnimationFrame(frame);
+}
+resize();
+render(true);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
