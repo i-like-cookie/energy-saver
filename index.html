@@ -949,7 +949,12 @@ function drawHouse(A, x, base, w, o){
   ctx.beginPath(); ctx.arc(x+w*0.02, base-w*0.02, w*0.115, 0, 7); ctx.fill();
   ctx.beginPath(); ctx.arc(x+w*0.99, base-w*0.02, w*0.125, 0, 7); ctx.fill();
 
-  const roof=(cx,peakY,halfW,eaveY,snow)=>{
+  const roof=(cx,peakY,halfW,eaveY,snow,fill)=>{
+    /* fill the gable first, or the sky shows through the roof */
+    ctx.fillStyle=fill;
+    ctx.beginPath();
+    ctx.moveTo(cx-halfW,eaveY); ctx.lineTo(cx,peakY); ctx.lineTo(cx+halfW,eaveY);
+    ctx.closePath(); ctx.fill();
     ctx.strokeStyle=ink; ctx.lineWidth=lw; ctx.lineJoin="round"; ctx.lineCap="round";
     ctx.beginPath();
     ctx.moveTo(cx-halfW,eaveY); ctx.lineTo(cx,peakY); ctx.lineTo(cx+halfW,eaveY);
@@ -987,13 +992,13 @@ function drawHouse(A, x, base, w, o){
   };
 
   ctx.fillStyle = A.wallShade; ctx.fillRect(rX, rWall, rW, base-rWall);
-  roof(rX+rW/2, rPeak, rW*0.64, rWall, o.snow);
+  roof(rX+rW/2, rPeak, rW*0.64, rWall, o.snow, A.wallShade);
   const rw = rW*0.34;
   win(rX+rW*0.30, rWall+h*0.10, rw, rw);
   win(rX+rW*0.30, base-h*0.30, rw, rw);
 
   ctx.fillStyle = A.wall; ctx.fillRect(lX, lWall, lW, base-lWall);
-  roof(lX+lW/2, lPeak, lW*0.64, lWall, o.snow);
+  roof(lX+lW/2, lPeak, lW*0.64, lWall, o.snow, A.wall);
 
   const dW=lW*0.30, dH=(base-lWall)*0.66, dX=lX+lW*0.14, dY=base-dH;
   ctx.fillStyle=ink; ctx.fillRect(dX-lw*0.32, dY-lw*0.32, dW+lw*0.64, dH+lw*0.32);
