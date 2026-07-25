@@ -1,11 +1,16 @@
 # Energy Saver
 
-An interactive simulation of a data centre built **underground**, that sends its
-waste heat to the town above and banks the summer surplus in a **seasonal thermal
-reservoir**.
+A data centre built **underground**, sending its waste heat to the town above and banking
+the summer surplus in **two seasonal thermal stores**.
 
-Open `index.html` in a browser. No build step, no dependencies, no network access —
-it is one self-contained file.
+Two pages, each self-contained — no build step, no dependencies, no network access:
+
+| File | What it is |
+|---|---|
+| `idea.html` | The pitch. Explains the idea in about two minutes, with a live cross-section that cycles the seasons, and a **Run simulation** button. |
+| `index.html` | The simulation itself. Set the plant, the stores, the town and the climate, then run a year. |
+
+Open either in a browser. Both have a dark mode button in the header.
 
 ---
 
@@ -19,7 +24,8 @@ You configure a site and run a year, month by month:
 | **Siting** — surface / underground | Stable ~10 °C rock lets the site free-cool for most of the year, so PUE drops. |
 | **Cooling** — evaporative / closed loop | Evaporative towers are cheap but boil water away and return heat too cold to reuse. A sealed liquid loop consumes almost no water and returns water hot enough to be worth lifting. |
 | **Export heat to the town** | Whether a district heating network exists at all. |
-| **Thermal reservoir** | A water-filled pit or aquifer, 0–1,000,000 m³, that moves heat from summer into winter. |
+| **Pit store** | A lined, insulated pit of hot water, 0–600,000 m³. Dense and hot, but it leaks — and the smaller it is, the faster. |
+| **Aquifer store** | Warm water pushed into deep groundwater, 0–3,000,000 m³. Far cheaper and effectively unlimited, but it holds less per m³ and gives back only 80%. |
 | **Town size** | How many homes are connected. |
 | **Climate** — Copenhagen / Minneapolis / Singapore | Sets both the annual heat demand per home and its month-by-month shape, from Eurostat and NOAA heating-degree-day data. |
 
@@ -37,21 +43,28 @@ direct     = min(delivered, demand)
 surplus    = delivered − direct
 deficit    = demand − direct
 
-charged    = min(surplus, roomInStore)                   # bank what the town cannot take
-dumped     = surplus − charged                           # vented; the waste this design exists to stop
-fromStore  = min(deficit, storeCharge)                   # draw it back in winter
-storeCharge×= (1 − standingLoss)                         # the store leaks while it waits
-unmet      = deficit − fromStore                         # still burning gas
+chargedA   = min(surplus, roomInPit)                     # bank in the pit first — it is hottest
+chargedB   = min(surplus − chargedA, roomInAquifer)      # then overflow into the aquifer
+dumped     = surplus − chargedA − chargedB               # vented; the waste this design exists to stop
+
+fromA      = min(deficit, socA)                          # draw the pit back first
+fromB      = min(deficit − fromA, socB × recovery)       # then the aquifer, which returns 80%
+socA      ×= (1 − standingLoss)                          # the pit leaks while it waits
+unmet      = deficit − fromA − fromB                     # still burning gas
 ```
 
-Store capacity is `volume × 1.16 kWh/m³·K × ΔT`, the standard heat-capacity-of-water
-relation.
+Pit capacity is `volume × 1.16 kWh/m³·K × ΔT`, the standard heat-capacity-of-water
+relation. Aquifer capacity is `volume × 35 kWh/m³` — rock holds far less than a tank,
+which is why ATES sites are enormous.
 
-Standing loss is **the only store loss modelled**, and it scales with size:
-`15% × (V/3,000)^(−1/3)` per month, fitted to measured pit stores. A 3,000 m³ store
-leaks 15% a month; a 300,000 m³ store leaks 3.2%. Measured "efficiency" figures for real
-stores (Dronninglund 90%, Marstal 66%) are *defined* as `1 − losses/charged`, so applying
-a separate round-trip factor on top would double-count the same loss.
+**The two stores lose heat in deliberately different ways.** A pit store's published
+performance is quoted as *standing loss over time*, so it gets a monthly leak of
+`15% × (V/3,000)^(−1/3)` (15%/month at 3,000 m³, 3.2% at 300,000 m³) and no recovery
+factor. An aquifer's is quoted as a *recovery factor* — 72–89% at real sites — which
+already contains its losses, so it gets a recovery factor and no monthly leak. Giving
+either one both would count the same loss twice. Measured pit-store "efficiency"
+(Dronninglund 90%, Marstal 66%) is *defined* as `1 − losses/charged`, which is exactly
+the standing loss.
 
 The year is **run twice**. The store therefore starts January holding whatever it held
 the previous December, instead of starting empty — otherwise the first winter would be
@@ -133,7 +146,20 @@ gitignored; regenerate after editing `index.html`, then republish.
 
 ```
 energy-saver/
-  index.html                 the whole thing
+  idea.html                  the pitch page, links to the simulation
+  index.html                 the simulation
   tools/build-artifact.py    strips the wrapper for hosted publishing
   README.md
 ```
+
+`idea.html` holds the simulation's published URL in a single `SIM_URL` constant at the
+top of its script; all three **Run simulation** buttons read from it.
+
+## Seasons
+
+The scene is driven by the month, not decoration. Winter brings a pale sky, snow on the
+ground and roofs, bare trees and falling snow; summer brings a high sun, deep green and
+leafy trees; autumn drops orange leaves. The windows carry the actual number — they glow
+amber in proportion to the heat the town is drawing that month, so in January they are
+warm and in July they are plain blue glass, and the heat particles running up the service
+pipes thin out to almost nothing over summer.
