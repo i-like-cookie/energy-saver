@@ -115,10 +115,25 @@ panel at the foot of the page, alongside every constant the model uses.
   let it follow the OS.
 - **Respects `prefers-reduced-motion`** — the particle flows and weather stop.
 
+## Publishing it
+
+`index.html` is a complete document, but a hosted Artifact supplies its own
+`<!doctype>`, `<head>` and `<body>`, so it needs the page content without that
+wrapper. Rather than keep a second hand-edited copy that would drift, generate it:
+
+```
+python3 tools/build-artifact.py
+```
+
+That writes `dist/energy-saver.artifact.html` — the same `<title>`, `<style>` and
+body, wrapper stripped — and fails loudly if a document wrapper survives. `dist/` is
+gitignored; regenerate after editing `index.html`, then republish.
+
 ## Layout
 
 ```
 energy-saver/
-  index.html   the whole thing
+  index.html                 the whole thing
+  tools/build-artifact.py    strips the wrapper for hosted publishing
   README.md
 ```
