@@ -28,7 +28,23 @@ You configure a site and run a year, month by month:
 | **Cooling** — evaporative / closed loop | Evaporative towers are cheap but boil water away and return heat too cold to reuse. A sealed liquid loop consumes almost no water and returns water hot enough to be worth lifting. |
 | **Export heat to the town** | Whether a district heating network exists at all. |
 | **Pit store** | A lined, insulated pit of hot water, 0–600,000 m³. Dense and hot, but it leaks — and the smaller it is, the faster. |
-| **Aquifer store** | Warm water pushed into deep groundwater, 0–3,000,000 m³. Far cheaper and effectively unlimited, but it holds less per m³ and gives back only 80%. |
+| **Aquifer store** | Warm water pushed into deep groundwater, 0–12,000,000 m³. Far cheaper and effectively unlimited, but it holds less per m³ and gives back only 80%. |
+| **Size both stores for zero venting** | Solves for the smallest pair of stores that gets a whole year through without venting anything, then doubles it so there is room to grow. |
+
+### Sizing the stores automatically
+
+The button binary-searches the total capacity at which annual vented heat hits
+zero, splits it between the two stores (the pit takes ~30% and caps out, because
+real pit stores don't scale past a few hundred thousand m³; the aquifer takes the
+rest), and applies 2× for headroom.
+
+It will also refuse. **A store moves heat through the year — it cannot invent
+demand for it.** If the hall makes more heat in a year than the town burns in a
+year, no pair of stores can absorb the excess, and the button says so and tells
+you the two numbers that would fix it: the IT load to drop below, or the number
+of homes to connect. At 60 MW against 12,000 homes it reports that the hall makes
+464 GWh against the town's 180 GWh, and that you need to get under 23.3 MW or
+connect about 31,000 homes.
 | **Town size** | How many homes are connected. |
 | **Climate** — Copenhagen / Minneapolis / Singapore | Sets both the annual heat demand per home and its month-by-month shape, from Eurostat and NOAA heating-degree-day data. |
 

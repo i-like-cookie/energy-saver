@@ -235,7 +235,7 @@ footer{
         </svg>
         <span id="themeTxt">Dark</span>
       </button>
-      <a class="run sm" id="runTop" href="#" target="_blank" rel="noopener">
+      <a class="run sm" id="runTop" href="#">
         <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2 1l9 5-9 5z"/></svg>
         Run simulation
       </a>
@@ -254,7 +254,7 @@ footer{
         and bank the summer surplus in the ground until winter.
       </p>
       <div class="herocta">
-        <a class="run" id="runHero" href="#" target="_blank" rel="noopener">
+        <a class="run" id="runHero" href="#">
           <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2 1l9 5-9 5z"/></svg>
           Run simulation
         </a>
@@ -426,7 +426,7 @@ footer{
       Set the load, the cooling, the two stores, the town and the climate. Then run a year and
       watch where every joule actually goes.
     </p>
-    <a class="run" id="runBottom" href="#" target="_blank" rel="noopener">
+    <a class="run" id="runBottom" href="#">
       <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2 1l9 5-9 5z"/></svg>
       Run simulation
     </a>
@@ -446,6 +446,9 @@ footer{
    checkout it is simply the file next door. */
 const SIM_ARTIFACT = "https://claude.ai/code/artifact/3b3000d5-30ae-45b5-824d-e1ad7dc34b9d";
 const SIM_URL = location.host.endsWith("claude.ai") ? SIM_ARTIFACT : "index.html";
+/* Navigating in the same tab on purpose: target="_blank" is silently swallowed
+   by popup blockers and inside embedded frames, which is exactly where this
+   page gets read. The simulation links back. */
 ["runTop","runHero","runBottom"].forEach(id=>{
   const a=document.getElementById(id); if(a) a.href=SIM_URL;
 });
