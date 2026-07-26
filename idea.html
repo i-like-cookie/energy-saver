@@ -441,8 +441,11 @@ footer{
 <script>
 "use strict";
 
-/* The simulation lives at its own address; every button points at it. */
-const SIM_URL = "https://claude.ai/code/artifact/3b3000d5-30ae-45b5-824d-e1ad7dc34b9d";
+/* Where the simulation lives depends on which copy of this page you are reading.
+   Published as an artifact it has its own address; on GitHub Pages or in a local
+   checkout it is simply the file next door. */
+const SIM_ARTIFACT = "https://claude.ai/code/artifact/3b3000d5-30ae-45b5-824d-e1ad7dc34b9d";
+const SIM_URL = location.host.endsWith("claude.ai") ? SIM_ARTIFACT : "index.html";
 ["runTop","runHero","runBottom"].forEach(id=>{
   const a=document.getElementById(id); if(a) a.href=SIM_URL;
 });
