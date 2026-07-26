@@ -12,6 +12,9 @@ Two pages, each self-contained — no build step, no dependencies, no network ac
 
 Open either in a browser. Both have a dark mode button in the header.
 
+**Hosted:** [the idea](https://claude.ai/code/artifact/9066abb4-ac5d-43e7-8a95-9d2ae089de41)
+· [the simulation](https://claude.ai/code/artifact/3b3000d5-30ae-45b5-824d-e1ad7dc34b9d)
+
 ---
 
 ## What it simulates
